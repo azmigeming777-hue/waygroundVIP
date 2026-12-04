@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CardPhase, FlashcardQuestion, ThemeId, UserAnswerResult } from '../types';
+import { CardPhase, FlashcardQuestion, OptionKey, ThemeId, UserAnswerResult } from '../types';
 import { getThemePreset } from '../utils/themes';
 import { isArabicText } from '../utils/excelParser';
+import { getActiveOptionKeys } from '../utils/quizUtils';
 import { MathText } from './MathText';
 import {
   CheckCircle2,
@@ -34,17 +35,19 @@ interface QuizCardProps {
   answerTimerRemaining: number;
   answerTimerTotal: number;
   currentResult: UserAnswerResult | null;
-  onSelectOption: (option: 'A' | 'B' | 'C' | 'D') => void;
+  onSelectOption: (option: OptionKey) => void;
   onRevealOptions: () => void;
   onSkipAnswerTimer: () => void;
   correctCount: number;
   wrongCount: number;
   themeId?: ThemeId;
   noTimer?: boolean;
+  isShuffled?: boolean;
+  runawayButtonActive?: boolean;
 }
 
 const OPTION_STYLES: Record<
-  'A' | 'B' | 'C' | 'D',
+  OptionKey,
   {
     border: string;
     badgeBg: string;
@@ -80,6 +83,13 @@ const OPTION_STYLES: Record<
     badgeText: 'text-white',
     hover: 'hover:bg-emerald-950/40 hover:shadow-[0_0_20px_rgba(16,185,129,0.25)]',
     glow: 'group-hover:border-emerald-400',
+  },
+  E: {
+    border: 'border-rose-500/40 hover:border-rose-400',
+    badgeBg: 'bg-gradient-to-br from-rose-600 to-pink-700',
+    badgeText: 'text-white',
+    hover: 'hover:bg-rose-950/40 hover:shadow-[0_0_20px_rgba(244,63,94,0.25)]',
+    glow: 'group-hover:border-rose-400',
   },
 };
 
@@ -196,44 +206,94 @@ QuizQuestionBody.displayName = 'QuizQuestionBody';
 interface QuizOptionsGridProps {
   options: FlashcardQuestion['options'];
   optionImages?: FlashcardQuestion['optionImages'];
-  onSelectOption: (option: 'A' | 'B' | 'C' | 'D') => void;
+  activeKeys: OptionKey[];
+  onSelectOption: (option: OptionKey) => void;
   onZoomImage: (img: { src: string; caption?: string }) => void;
+  runawayButtonActive?: boolean;
 }
 
 const QuizOptionsGrid: React.FC<QuizOptionsGridProps> = React.memo(
-  ({ options, optionImages, onSelectOption, onZoomImage }) => {
+  ({ options, optionImages, activeKeys, onSelectOption, onZoomImage, runawayButtonActive }) => {
+    const [dodges, setDodges] = useState<Record<string, { x: number; y: number; count: number }>>({});
+    const totalDodgesRef = useRef(0);
+
+    useEffect(() => {
+      setDodges({});
+      totalDodgesRef.current = 0;
+    }, [options, runawayButtonActive]);
+
+    const triggerDodge = (key: OptionKey): boolean => {
+      if (!runawayButtonActive) return false;
+      const cur = dodges[key]?.count || 0;
+      if (cur >= 2 || totalDodgesRef.current >= 3) return false;
+      totalDodgesRef.current += 1;
+      const dirX = Math.random() > 0.5 ? 1 : -1;
+      const dirY = Math.random() > 0.5 ? 1 : -1;
+      const nextX = dirX * (45 + Math.round(Math.random() * 65));
+      const nextY = dirY * (18 + Math.round(Math.random() * 28));
+      setDodges((prev) => ({
+        ...prev,
+        [key]: { x: nextX, y: nextY, count: cur + 1 },
+      }));
+      return true;
+    };
+
     const safeOpts = options || { A: '', B: '', C: '', D: '' };
-    const hasAnyOptionImages = Boolean(
-      optionImages && (optionImages.A || optionImages.B || optionImages.C || optionImages.D)
-    );
-    const optionsList: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string; image?: string }> = [
-      { key: 'A', text: String(safeOpts.A ?? ''), image: optionImages?.A },
-      { key: 'B', text: String(safeOpts.B ?? ''), image: optionImages?.B },
-      { key: 'C', text: String(safeOpts.C ?? ''), image: optionImages?.C },
-      { key: 'D', text: String(safeOpts.D ?? ''), image: optionImages?.D },
-    ];
+    const optionsList: Array<{ key: OptionKey; text: string; image?: string }> = activeKeys.map((key) => ({
+      key,
+      text: String(safeOpts[key] ?? ''),
+      image: optionImages?.[key],
+    }));
+    const hasAnyOptionImages = optionsList.some((opt) => Boolean(opt.image));
+    const isFiveOptions = optionsList.length >= 5;
 
     return (
       <div
         className={`grid gap-2.5 sm:gap-3.5 pt-1 animate-fade-in-up ${
-          hasAnyOptionImages ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 md:grid-cols-2'
+          hasAnyOptionImages
+            ? isFiveOptions
+              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+              : 'grid-cols-2 lg:grid-cols-4'
+            : 'grid-cols-1 md:grid-cols-2'
         }`}
       >
         {optionsList.map((opt, idx) => {
           const style = OPTION_STYLES[opt.key];
           const isArabicOpt = isArabicText(opt.text);
           const hasOptImg = Boolean(opt.image);
+          const centerFifthText = !hasAnyOptionImages && isFiveOptions && opt.key === 'E';
+          const spanFifthImgMobile = hasAnyOptionImages && isFiveOptions && opt.key === 'E';
+          const dodge = dodges[opt.key];
 
           return (
             <button
               key={opt.key}
               type="button"
               id={`quiz-option-${opt.key.toLowerCase()}`}
-              onClick={() => onSelectOption(opt.key)}
+              onMouseEnter={() => {
+                triggerDodge(opt.key);
+              }}
+              onClick={() => {
+                if (triggerDodge(opt.key)) return;
+                onSelectOption(opt.key);
+              }}
+              style={
+                dodge
+                  ? {
+                      transform: `translate3d(${dodge.x}px, ${dodge.y}px, 0)`,
+                      transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      zIndex: 20,
+                    }
+                  : undefined
+              }
               className={`quiz-option-btn group relative flex ${
                 hasAnyOptionImages
                   ? 'flex-col items-stretch p-2.5 sm:p-3 gap-2'
                   : 'items-center p-3 sm:p-3.5 lg:p-4 min-h-[54px] sm:min-h-[64px]'
+              } ${
+                centerFifthText ? 'md:col-span-2 md:max-w-[calc(50%-0.45rem)] md:mx-auto md:w-full' : ''
+              } ${
+                spanFifthImgMobile ? 'col-span-2 sm:col-span-1' : ''
               } rounded-2xl glass-tile ${style.border} ${style.hover} text-left transition-colors duration-150 active:scale-[0.985] cursor-pointer`}
             >
               {hasAnyOptionImages ? (
@@ -244,31 +304,36 @@ const QuizOptionsGrid: React.FC<QuizOptionsGridProps> = React.memo(
                     >
                       {opt.key}
                     </div>
-                    {hasOptImg && (
-                      <span
-                        role="button"
-                        tabIndex={-1}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onZoomImage({ src: opt.image!, caption: `Visual Pilihan ${opt.key}` });
-                        }}
-                        className="p-1 rounded-lg bg-slate-900/80 border border-white/15 text-slate-300 hover:text-cyan-300 hover:border-cyan-400/50 transition-colors"
-                        title={`Perbesar gambar opsi ${opt.key}`}
-                      >
-                        <ZoomIn className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-1.5">
+                      <span className="hidden md:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold text-slate-400 bg-slate-800/90 border border-slate-700/80">
+                        {idx + 1}
                       </span>
-                    )}
+                      {hasOptImg && (
+                        <span
+                          role="button"
+                          tabIndex={-1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onZoomImage({ src: opt.image!, caption: `Visual Pilihan ${opt.key}` });
+                          }}
+                          className="p-1 rounded-lg bg-slate-900/80 border border-white/15 text-slate-300 hover:text-cyan-300 hover:border-cyan-400/50 transition-colors"
+                          title={`Perbesar gambar opsi ${opt.key}`}
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {hasOptImg && (
-                    <div className="w-full rounded-xl overflow-hidden bg-slate-950/65 border border-white/15 p-1 flex items-center justify-center">
+                    <div className="w-full rounded-xl overflow-hidden bg-slate-950/65 border border-white/15 p-1 flex items-center justify-center flex-1">
                       <img
                         src={opt.image}
                         alt={`Pilihan ${opt.key}`}
                         loading="eager"
                         decoding="async"
                         referrerPolicy="no-referrer"
-                        className="w-full h-24 sm:h-28 object-contain rounded-lg"
+                        className={`w-full ${opt.text ? 'h-24 sm:h-28' : 'h-28 sm:h-32'} object-contain rounded-lg`}
                       />
                     </div>
                   )}
@@ -288,7 +353,7 @@ const QuizOptionsGrid: React.FC<QuizOptionsGridProps> = React.memo(
                 </>
               ) : (
                 <>
-                  {/* Option Badge (A, B, C, D) */}
+                  {/* Option Badge (A, B, C, D, E) */}
                   <div
                     className={`shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl ${style.badgeBg} ${style.badgeText} flex items-center justify-center font-black text-base sm:text-lg shadow-md group-hover:scale-105 transition-transform duration-150 mr-3`}
                   >
@@ -343,10 +408,15 @@ export const QuizCard: React.FC<QuizCardProps> = ({
   wrongCount,
   themeId,
   noTimer = false,
+  isShuffled = true,
+  runawayButtonActive = false,
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const currentTheme = getThemePreset(themeId);
   const [zoomedImage, setZoomedImage] = useState<{ src: string; caption?: string } | null>(null);
+
+  const activeKeys: OptionKey[] = question ? getActiveOptionKeys(question) : ['A', 'B', 'C', 'D'];
+  const hasOptionE = activeKeys.includes('E');
 
   // Cache the last answered question & result to strictly prevent the upcoming question's answer
   // from leaking on the back face during rotation/flip-back or reading delays
@@ -357,8 +427,11 @@ export const QuizCard: React.FC<QuizCardProps> = ({
     if (isFlipped && cardPhase === 'revealed') {
       lastAnsweredQuestionRef.current = question;
       lastAnsweredResultRef.current = currentResult;
+    } else if (!isFlipped && currentIndex === 0 && !currentResult) {
+      lastAnsweredQuestionRef.current = null;
+      lastAnsweredResultRef.current = null;
     }
-  }, [isFlipped, cardPhase, question, currentResult]);
+  }, [isFlipped, cardPhase, question, currentResult, currentIndex]);
 
   // Close zoom lightbox when changing question
   useEffect(() => {
@@ -392,6 +465,7 @@ export const QuizCard: React.FC<QuizCardProps> = ({
         else if (key === 'B' || key === '2') onSelectOption('B');
         else if (key === 'C' || key === '3') onSelectOption('C');
         else if (key === 'D' || key === '4') onSelectOption('D');
+        else if (hasOptionE && (key === 'E' || key === '5')) onSelectOption('E');
       } else if (cardPhase === 'revealed' || isFlipped) {
         if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
           e.preventDefault();
@@ -402,7 +476,7 @@ export const QuizCard: React.FC<QuizCardProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cardPhase, isFlipped, zoomedImage, onRevealOptions, onSelectOption, onSkipAnswerTimer]);
+  }, [cardPhase, isFlipped, zoomedImage, hasOptionE, onRevealOptions, onSelectOption, onSkipAnswerTimer]);
 
   const readProgressPct = readTimerTotal > 0 ? Math.max(0, Math.min(100, (readTimerRemaining / readTimerTotal) * 100)) : 0;
   const questionProgressPct = questionTimerTotal > 0 ? Math.max(0, Math.min(100, (questionTimerRemaining / questionTimerTotal) * 100)) : 0;
@@ -466,13 +540,15 @@ export const QuizCard: React.FC<QuizCardProps> = ({
                 <Sparkles className={`w-3.5 h-3.5 ${currentTheme.accentClass} animate-pulse`} />
                 Soal {currentIndex + 1} / {totalQuestions}
               </span>
-              <span
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-900/80 border border-purple-500/40 text-purple-300 shadow-sm"
-                title="Soal dan pilihan jawaban (A, B, C, D) diacak dinamis"
-              >
-                <Dices className="w-3.5 h-3.5 text-purple-400" />
-                <span>Mode Acak</span>
-              </span>
+              {isShuffled && (
+                <span
+                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-900/80 border border-purple-500/40 text-purple-300 shadow-sm"
+                  title="Soal dan pilihan jawaban (A, B, C, D, E) diacak dinamis"
+                >
+                  <Dices className="w-3.5 h-3.5 text-purple-400" />
+                  <span>Mode Acak</span>
+                </span>
+              )}
             </div>
 
             {/* Live Timer Badge or Untimed Infinity Indicator */}
@@ -532,8 +608,10 @@ export const QuizCard: React.FC<QuizCardProps> = ({
             <QuizOptionsGrid
               options={question.options}
               optionImages={question.optionImages}
+              activeKeys={activeKeys}
               onSelectOption={onSelectOption}
               onZoomImage={setZoomedImage}
+              runawayButtonActive={runawayButtonActive}
             />
           ) : (
             /* FASE MEMBACA SOAL / TRANSISI: Opsi belum muncul */
@@ -566,7 +644,9 @@ export const QuizCard: React.FC<QuizCardProps> = ({
           <div className="pt-1 flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400/80">
             {noTimer ? (
               <>
-                <span className="hidden sm:inline">Tekan tombol [1 - 4] atau [A - D] di keyboard untuk memilih jawaban</span>
+                <span className="hidden sm:inline">
+                  Tekan tombol {hasOptionE ? '[1 - 5] atau [A - E]' : '[1 - 4] atau [A - D]'} di keyboard untuk memilih jawaban
+                </span>
                 <span className="ml-auto text-emerald-300/90 font-semibold">∞ Santai — Tanpa Batas Waktu</span>
               </>
             ) : cardPhase === 'reading' ? (
@@ -576,7 +656,9 @@ export const QuizCard: React.FC<QuizCardProps> = ({
               </>
             ) : (
               <>
-                <span className="hidden sm:inline">Tekan tombol [1 - 4] atau [A - D] di keyboard</span>
+                <span className="hidden sm:inline">
+                  Tekan tombol {hasOptionE ? '[1 - 5] atau [A - E]' : '[1 - 4] atau [A - D]'} di keyboard
+                </span>
                 <span className="ml-auto">Pilih cepat sebelum waktu habis!</span>
               </>
             )}
@@ -707,24 +789,39 @@ export const QuizCard: React.FC<QuizCardProps> = ({
 
               {/* If user picked wrong, show what they answered */}
               {!displayedBackResult?.isCorrect && (
-                <div className="text-xs sm:text-sm text-emerald-100/90 font-medium">
+                <div className="text-xs sm:text-sm text-emerald-100/90 font-medium flex flex-col items-center gap-1.5">
                   {displayedBackResult?.isTimedOut ? (
                     <span className="text-amber-200">Kamu tidak sempat memilih jawaban.</span>
                   ) : (
-                    <span>
-                      Jawaban kamu:{' '}
-                      <span className="font-bold text-rose-200 line-through">
-                        {displayedBackResult?.selectedOption}
-                        {displayedBackResult?.selectedText ? (
-                          <>
-                            {': '}
-                            <MathText text={displayedBackResult.selectedText} />
-                          </>
-                        ) : (
-                          ''
-                        )}
+                    <>
+                      <span>
+                        Jawaban kamu:{' '}
+                        <span className="font-bold text-rose-200 line-through">
+                          {displayedBackResult?.selectedOption}
+                          {displayedBackResult?.selectedText ? (
+                            <>
+                              {': '}
+                              <MathText text={displayedBackResult.selectedText} />
+                            </>
+                          ) : (
+                            ''
+                          )}
+                        </span>
                       </span>
-                    </span>
+                      {(displayedBackResult?.selectedImage ||
+                        (displayedBackResult?.selectedOption &&
+                          displayedBackQuestion.optionImages?.[displayedBackResult.selectedOption])) && (
+                        <img
+                          src={
+                            displayedBackResult?.selectedImage ||
+                            displayedBackQuestion.optionImages?.[displayedBackResult.selectedOption!]
+                          }
+                          alt={`Jawaban Kamu ${displayedBackResult?.selectedOption}`}
+                          referrerPolicy="no-referrer"
+                          className="max-h-16 object-contain rounded-lg border border-rose-400/40 bg-slate-950/70 p-1 opacity-85"
+                        />
+                      )}
+                    </>
                   )}
                 </div>
               )}

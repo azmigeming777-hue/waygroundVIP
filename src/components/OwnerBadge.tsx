@@ -505,5 +505,46 @@ export const CustomTitleBadge: React.FC<CustomTitleBadgeProps> = ({
   );
 };
 
+export interface ModBadgeProps {
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  showLabel?: boolean;
+  className?: string;
+}
 
+export const ModBadge: React.FC<ModBadgeProps> = React.memo(
+  ({ size = 'sm', showLabel = true, className = '' }) => {
+    const sizeClasses = {
+      xs: 'text-[9px] px-1.5 py-0.5 gap-1',
+      sm: 'text-[10px] px-2 py-0.5 gap-1',
+      md: 'text-xs px-2.5 py-0.5 gap-1.5',
+      lg: 'text-sm px-3 py-1 gap-1.5',
+    };
+    const iconSizes = {
+      xs: 'w-3 h-3',
+      sm: 'w-3.5 h-3.5',
+      md: 'w-4 h-4',
+      lg: 'w-5 h-5',
+    };
 
+    return (
+      <span
+        className={`inline-flex items-center shrink-0 rounded-md font-bold uppercase tracking-wider bg-cyan-950/90 text-cyan-200 border border-cyan-400/60 shadow-[0_0_10px_rgba(34,211,238,0.3)] select-none ${sizeClasses[size]} ${className}`}
+        title="Moderator Resmi Arena Wayground"
+      >
+        <img
+          src="/icons/mod_shield.svg"
+          alt="MOD"
+          className={`${iconSizes[size]} object-contain shrink-0`}
+          loading="lazy"
+          decoding="async"
+        />
+        {showLabel && (
+          <span className="font-extrabold tracking-wide text-cyan-200 leading-none">
+            MOD
+          </span>
+        )}
+      </span>
+    );
+  }
+);
+ModBadge.displayName = 'ModBadge';

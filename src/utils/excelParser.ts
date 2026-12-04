@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
-import { FlashcardQuestion } from '../types';
+import { FlashcardQuestion, OptionKey } from '../types';
 
 /**
  * Normalizes a header key to lowercase alphanumeric for robust column matching
@@ -59,12 +59,55 @@ function findColumnIndex(
 }
 
 /**
- * Validates and normalizes an image URL or base64 data URI from an Excel cell
+ * Converts Google Drive / Dropbox share URLs into direct embeddable image URLs.
+ */
+function convertCloudImageLink(url: string): string {
+  const driveFileMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (driveFileMatch) {
+    return `https://lh3.googleusercontent.com/d/${driveFileMatch[1]}`;
+  }
+  const driveOpenMatch = url.match(/drive\.google\.com\/(?:open|uc)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
+  if (driveOpenMatch) {
+    return `https://lh3.googleusercontent.com/d/${driveOpenMatch[1]}`;
+  }
+  if (/dropbox\.com\/s\//i.test(url) && !/[?&]raw=1/i.test(url)) {
+    return url.replace(/([?&])dl=0/i, '$1raw=1') + (/[?]/.test(url) ? '&raw=1' : '?raw=1');
+  }
+  return url;
+}
+
+/**
+ * Validates and normalizes an image URL, base64 data URI, =IMAGE("..."), Markdown, or <img> tag from an Excel cell
  */
 function normalizeImageUrl(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
-  const val = String(raw).trim();
+  let val = String(raw).trim();
   if (!val) return undefined;
+
+  // 1. Unwrap Excel / Google Sheets =IMAGE("https://...") formula
+  const excelImgFormula = val.match(/^=\s*(?:_xlfn\.)?IMAGE\s*\(\s*["']([^"']+)["']/i);
+  if (excelImgFormula && excelImgFormula[1]) {
+    val = excelImgFormula[1].trim();
+  }
+
+  // 2. Unwrap HTML <img src="...">
+  const htmlImgMatch = val.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i);
+  if (htmlImgMatch && htmlImgMatch[1]) {
+    val = htmlImgMatch[1].trim();
+  }
+
+  // 3. Unwrap Markdown ![alt](url)
+  const mdImgMatch = val.match(/^!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)$/);
+  if (mdImgMatch && mdImgMatch[1]) {
+    val = mdImgMatch[1].trim();
+  }
+
+  // 4. Unwrap LaTeX \includegraphics[...]{url}
+  const texImgMatch = val.match(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/);
+  if (texImgMatch && texImgMatch[1]) {
+    val = texImgMatch[1].trim();
+  }
+
   // Guard against LaTeX expressions starting with slash-like patterns or plain text
   if (val.startsWith('\\')) return undefined;
   if (
@@ -73,7 +116,7 @@ function normalizeImageUrl(raw: unknown): string | undefined {
     val.startsWith('data:image/') ||
     (val.startsWith('/') && /\.(png|jpe?g|gif|webp|svg|bmp)(\?.*)?$/i.test(val))
   ) {
-    return val;
+    return val.startsWith('http') ? convertCloudImageLink(val) : val;
   }
   return undefined;
 }
@@ -110,18 +153,74 @@ function resolveZipPath(baseDir: string, target: string): string {
   return baseParts.join('/');
 }
 
+interface ExtractedExcelMedia {
+  cellImageMap: Map<string, string>; // `${row0}:${col0}` -> dataUri
+  dispImgMap: Map<string, string>;   // WPS/Excel DISPIMG id -> dataUri
+}
+
 /**
- * Extracts embedded images placed inside an .xlsx worksheet using JSZip
- * Returns a Map keyed by `${row0}:${col0}` (0-indexed sheet row and column) -> data URI
+ * Parses an Excel column letter reference (e.g. "A" -> 0, "E" -> 4, "AA" -> 26)
+ */
+function parseCellRefToRowCol(cellRef: string): { row0: number; col0: number } | null {
+  const m = String(cellRef || '').trim().match(/^([A-Z]+)(\d+)$/i);
+  if (!m) return null;
+  const colLetters = m[1].toUpperCase();
+  const rowNum = parseInt(m[2], 10);
+  if (Number.isNaN(rowNum) || rowNum < 1) return null;
+  let col = 0;
+  for (let i = 0; i < colLetters.length; i++) {
+    col = col * 26 + (colLetters.charCodeAt(i) - 64);
+  }
+  return { row0: rowNum - 1, col0: col - 1 };
+}
+
+/**
+ * Extracts embedded images placed inside an .xlsx worksheet using JSZip:
+ * 1. Floating / anchored worksheet drawings (xl/drawings/drawingN.xml)
+ * 2. Modern Excel 365 / Google Sheets "Place in Cell" images (vm -> metadata.xml -> richData -> media)
+ * 3. WPS Office / Excel DISPIMG cell images (xl/cellimages.xml)
  */
 async function extractEmbeddedExcelImages(
   arrayBuffer: ArrayBuffer,
   sheetNumber1Based: number = 1
-): Promise<Map<string, string>> {
+): Promise<ExtractedExcelMedia> {
   const cellImageMap = new Map<string, string>();
+  const dispImgMap = new Map<string, string>();
+  const mediaCache = new Map<string, string>();
+
   try {
     const zip = await JSZip.loadAsync(arrayBuffer);
 
+    const loadMediaDataUri = async (mediaPath: string): Promise<string | undefined> => {
+      let dataUri = mediaCache.get(mediaPath);
+      if (dataUri) return dataUri;
+      const mediaFile = zip.file(mediaPath);
+      if (!mediaFile) return undefined;
+      const base64 = await mediaFile.async('base64');
+      const mime = getImageMimeType(mediaPath);
+      dataUri = `data:${mime};base64,${base64}`;
+      mediaCache.set(mediaPath, dataUri);
+      return dataUri;
+    };
+
+    const parseRelsXml = (relsXml: string, baseDir: string): Map<string, string> => {
+      const map = new Map<string, string>();
+      const relRegex = /<Relationship\b[^>]*>/gi;
+      let relTagMatch: RegExpExecArray | null;
+      while ((relTagMatch = relRegex.exec(relsXml)) !== null) {
+        const tag = relTagMatch[0];
+        const idMatch = tag.match(/\bId="([^"]+)"/i);
+        const targetMatch = tag.match(/\bTarget="([^"]+)"/i);
+        if (idMatch && targetMatch) {
+          map.set(idMatch[1], resolveZipPath(baseDir, targetMatch[1]));
+        }
+      }
+      return map;
+    };
+
+    // ---------------------------------------------------------
+    // A. Standard Floating / Anchored Drawings (xl/drawings/*)
+    // ---------------------------------------------------------
     let drawingPath = `xl/drawings/drawing${sheetNumber1Based}.xml`;
 
     const sheetRelsFile = zip.file(`xl/worksheets/_rels/sheet${sheetNumber1Based}.xml.rels`);
@@ -137,92 +236,211 @@ async function extractEmbeddedExcelImages(
     }
 
     const drawingFile = zip.file(drawingPath);
-    if (!drawingFile) {
-      return cellImageMap;
-    }
+    if (drawingFile) {
+      const drawingDir = drawingPath.includes('/')
+        ? drawingPath.slice(0, drawingPath.lastIndexOf('/'))
+        : '';
+      const drawingFileName = drawingPath.split('/').pop() || 'drawing1.xml';
+      const drawingRelsFile = zip.file(`${drawingDir}/_rels/${drawingFileName}.rels`);
+      if (drawingRelsFile) {
+        const drawingRelsXml = await drawingRelsFile.async('text');
+        const relMap = parseRelsXml(drawingRelsXml, drawingDir);
 
-    const drawingDir = drawingPath.includes('/')
-      ? drawingPath.slice(0, drawingPath.lastIndexOf('/'))
-      : '';
-    const drawingFileName = drawingPath.split('/').pop() || 'drawing1.xml';
-    const drawingRelsPath = `${drawingDir}/_rels/${drawingFileName}.rels`;
-    const drawingRelsFile = zip.file(drawingRelsPath);
-    if (!drawingRelsFile) {
-      return cellImageMap;
-    }
+        const drawingXml = await drawingFile.async('text');
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(drawingXml, 'application/xml');
 
-    const drawingRelsXml = await drawingRelsFile.async('text');
-    const relMap = new Map<string, string>();
-    const relRegex = /<Relationship\b[^>]*>/gi;
-    let relTagMatch: RegExpExecArray | null;
-    while ((relTagMatch = relRegex.exec(drawingRelsXml)) !== null) {
-      const tag = relTagMatch[0];
-      const idMatch = tag.match(/\bId="([^"]+)"/i);
-      const targetMatch = tag.match(/\bTarget="([^"]+)"/i);
-      if (idMatch && targetMatch) {
-        relMap.set(idMatch[1], resolveZipPath(drawingDir, targetMatch[1]));
-      }
-    }
-
-    const drawingXml = await drawingFile.async('text');
-    const parser = new DOMParser();
-    const xmlDoc = parser.parseFromString(drawingXml, 'application/xml');
-
-    const anchors = [
-      ...Array.from(xmlDoc.getElementsByTagName('*')).filter(
-        (el) => el.localName === 'twoCellAnchor' || el.localName === 'oneCellAnchor'
-      ),
-    ];
-
-    const mediaCache = new Map<string, string>();
-
-    for (const anchor of anchors) {
-      const fromEl = Array.from(anchor.children).find((c) => c.localName === 'from');
-      if (!fromEl) continue;
-
-      const colEl = Array.from(fromEl.children).find((c) => c.localName === 'col');
-      const rowEl = Array.from(fromEl.children).find((c) => c.localName === 'row');
-      if (!colEl || !rowEl) continue;
-
-      const colIdx = parseInt(colEl.textContent || '', 10);
-      const rowIdx = parseInt(rowEl.textContent || '', 10);
-      if (Number.isNaN(colIdx) || Number.isNaN(rowIdx)) continue;
-
-      const blipEl = Array.from(anchor.getElementsByTagName('*')).find(
-        (el) => el.localName === 'blip'
-      );
-      if (!blipEl) continue;
-
-      const embedId =
-        blipEl.getAttribute('r:embed') ||
-        blipEl.getAttributeNS(
-          'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
-          'embed'
+        const anchors = Array.from(xmlDoc.getElementsByTagName('*')).filter(
+          (el) => el.localName === 'twoCellAnchor' || el.localName === 'oneCellAnchor'
         );
-      if (!embedId) continue;
 
-      const mediaPath = relMap.get(embedId);
-      if (!mediaPath) continue;
+        for (const anchor of anchors) {
+          const fromEl = Array.from(anchor.children).find((c) => c.localName === 'from');
+          if (!fromEl) continue;
 
-      let dataUri = mediaCache.get(mediaPath);
-      if (!dataUri) {
-        const mediaFile = zip.file(mediaPath);
-        if (!mediaFile) continue;
-        const base64 = await mediaFile.async('base64');
-        const mime = getImageMimeType(mediaPath);
-        dataUri = `data:${mime};base64,${base64}`;
-        mediaCache.set(mediaPath, dataUri);
+          const colEl = Array.from(fromEl.children).find((c) => c.localName === 'col');
+          const rowEl = Array.from(fromEl.children).find((c) => c.localName === 'row');
+          if (!colEl || !rowEl) continue;
+
+          let colIdx = parseInt(colEl.textContent || '', 10);
+          let rowIdx = parseInt(rowEl.textContent || '', 10);
+          if (Number.isNaN(colIdx) || Number.isNaN(rowIdx)) continue;
+
+          // If twoCellAnchor spans slightly from the edge of a preceding cell into the center cell,
+          // compute midpoint cell when span >= 2 so images pasted loosely still hit the intended cell.
+          const toEl = Array.from(anchor.children).find((c) => c.localName === 'to');
+          if (toEl) {
+            const toColEl = Array.from(toEl.children).find((c) => c.localName === 'col');
+            const toRowEl = Array.from(toEl.children).find((c) => c.localName === 'row');
+            const toCol = parseInt(toColEl?.textContent || '', 10);
+            const toRow = parseInt(toRowEl?.textContent || '', 10);
+            if (!Number.isNaN(toCol) && toCol - colIdx >= 2) {
+              colIdx = Math.floor((colIdx + toCol) / 2);
+            }
+            if (!Number.isNaN(toRow) && toRow - rowIdx >= 2) {
+              rowIdx = Math.floor((rowIdx + toRow) / 2);
+            }
+          }
+
+          const blipEl = Array.from(anchor.getElementsByTagName('*')).find(
+            (el) => el.localName === 'blip'
+          );
+          if (!blipEl) continue;
+
+          const embedId =
+            blipEl.getAttribute('r:embed') ||
+            blipEl.getAttributeNS(
+              'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+              'embed'
+            );
+          if (!embedId) continue;
+
+          const mediaPath = relMap.get(embedId);
+          if (!mediaPath) continue;
+
+          const dataUri = await loadMediaDataUri(mediaPath);
+          if (!dataUri) continue;
+
+          const key = `${rowIdx}:${colIdx}`;
+          if (!cellImageMap.has(key)) {
+            cellImageMap.set(key, dataUri);
+          }
+        }
       }
+    }
 
-      const key = `${rowIdx}:${colIdx}`;
-      if (!cellImageMap.has(key)) {
-        cellImageMap.set(key, dataUri);
+    // ---------------------------------------------------------
+    // B. Modern Excel 365 / Google Sheets "Place in Cell" Images
+    //    sheetN.xml (vm="k") -> metadata.xml -> rdrichvalue.xml -> richValueRel.xml -> media
+    // ---------------------------------------------------------
+    const richValueFile = zip.file('xl/richData/rdrichvalue.xml');
+    const richRelFile = zip.file('xl/richData/richValueRel.xml');
+    const richRelRelsFile = zip.file('xl/richData/_rels/richValueRel.xml.rels');
+    const metadataFile = zip.file('xl/metadata.xml');
+    const sheetXmlFile = zip.file(`xl/worksheets/sheet${sheetNumber1Based}.xml`);
+
+    if (richValueFile && richRelFile && richRelRelsFile && sheetXmlFile) {
+      try {
+        const parser = new DOMParser();
+
+        // 1. richValueRel.xml.rels: rId -> xl/media/imageN.png
+        const richRelsXml = await richRelRelsFile.async('text');
+        const richIdToMedia = parseRelsXml(richRelsXml, 'xl/richData');
+
+        // 2. richValueRel.xml: ordered array of <rel r:id="rIdX"/> -> mediaPath
+        const richRelDoc = parser.parseFromString(await richRelFile.async('text'), 'application/xml');
+        const relEls = Array.from(richRelDoc.getElementsByTagName('*')).filter((el) => el.localName === 'rel');
+        const relIndexToMedia: string[] = relEls.map((el) => {
+          const rid =
+            el.getAttribute('r:id') ||
+            el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') ||
+            '';
+          return richIdToMedia.get(rid) || '';
+        });
+
+        // 3. rdrichvalue.xml: each <rv> contains <v> pointing to relIndex
+        const rvDoc = parser.parseFromString(await richValueFile.async('text'), 'application/xml');
+        const rvEls = Array.from(rvDoc.getElementsByTagName('*')).filter((el) => el.localName === 'rv');
+        const rvIndexToMedia: string[] = rvEls.map((rv) => {
+          const vEls = Array.from(rv.children).filter((c) => c.localName === 'v');
+          for (const vEl of vEls) {
+            const idx = parseInt((vEl.textContent || '').trim(), 10);
+            if (!Number.isNaN(idx) && idx >= 0 && idx < relIndexToMedia.length && relIndexToMedia[idx]) {
+              return relIndexToMedia[idx];
+            }
+          }
+          return '';
+        });
+
+        // 4. metadata.xml: 1-based vm index -> rv index
+        const vmToRvIndex = new Map<number, number>();
+        if (metadataFile) {
+          const metaDoc = parser.parseFromString(await metadataFile.async('text'), 'application/xml');
+          const valueMetaEl = Array.from(metaDoc.getElementsByTagName('*')).find(
+            (el) => el.localName === 'valueMetadata'
+          );
+          if (valueMetaEl) {
+            const bkEls = Array.from(valueMetaEl.children).filter((c) => c.localName === 'bk');
+            bkEls.forEach((bk, bkIdx) => {
+              const rcEl = Array.from(bk.children).find((c) => c.localName === 'rc');
+              const vAttr = rcEl?.getAttribute('v');
+              if (vAttr !== null && vAttr !== undefined) {
+                const rvIdx = parseInt(vAttr, 10);
+                if (!Number.isNaN(rvIdx)) {
+                  vmToRvIndex.set(bkIdx + 1, rvIdx);
+                }
+              }
+            });
+          }
+        }
+
+        // 5. sheetN.xml: scan <c r="C2" ... vm="1">
+        const sheetXml = await sheetXmlFile.async('text');
+        const cellTagRegex = /<c\b[^>]*\bvm="(\d+)"[^>]*>/gi;
+        let cMatch: RegExpExecArray | null;
+        while ((cMatch = cellTagRegex.exec(sheetXml)) !== null) {
+          const tag = cMatch[0];
+          const vmNum = parseInt(cMatch[1], 10);
+          const refMatch = tag.match(/\br="([A-Z]+\d+)"/i);
+          if (!refMatch || Number.isNaN(vmNum)) continue;
+
+          const pos = parseCellRefToRowCol(refMatch[1]);
+          if (!pos) continue;
+
+          const rvIdx = vmToRvIndex.has(vmNum) ? vmToRvIndex.get(vmNum)! : vmNum - 1;
+          const mediaPath = rvIndexToMedia[rvIdx] || relIndexToMedia[rvIdx];
+          if (!mediaPath) continue;
+
+          const dataUri = await loadMediaDataUri(mediaPath);
+          if (!dataUri) continue;
+
+          const key = `${pos.row0}:${pos.col0}`;
+          if (!cellImageMap.has(key)) {
+            cellImageMap.set(key, dataUri);
+          }
+        }
+      } catch {
+        // Ignore richData parsing failures on non-365 files
+      }
+    }
+
+    // ---------------------------------------------------------
+    // C. WPS Office / Excel DISPIMG Cell Images (xl/cellimages.xml)
+    // ---------------------------------------------------------
+    const cellImagesFile = zip.file('xl/cellimages.xml');
+    const cellImagesRelsFile = zip.file('xl/_rels/cellimages.xml.rels');
+    if (cellImagesFile && cellImagesRelsFile) {
+      try {
+        const ciRelsMap = parseRelsXml(await cellImagesRelsFile.async('text'), 'xl');
+        const parser = new DOMParser();
+        const ciDoc = parser.parseFromString(await cellImagesFile.async('text'), 'application/xml');
+        const cellImgNodes = Array.from(ciDoc.getElementsByTagName('*')).filter(
+          (el) => el.localName === 'cellImage'
+        );
+        for (const node of cellImgNodes) {
+          const cNvPr = Array.from(node.getElementsByTagName('*')).find((el) => el.localName === 'cNvPr');
+          const blip = Array.from(node.getElementsByTagName('*')).find((el) => el.localName === 'blip');
+          const imgName = cNvPr?.getAttribute('name') || '';
+          const embedId =
+            blip?.getAttribute('r:embed') ||
+            blip?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed') ||
+            '';
+          if (!imgName || !embedId) continue;
+          const mediaPath = ciRelsMap.get(embedId);
+          if (!mediaPath) continue;
+          const dataUri = await loadMediaDataUri(mediaPath);
+          if (dataUri) {
+            dispImgMap.set(imgName, dataUri);
+          }
+        }
+      } catch {
+        // Ignore malformed cellimages.xml
       }
     }
   } catch {
-    // Non-zip formats (.csv, .xls, .tex) or sheets without embedded media simply return empty map
+    // Non-zip formats (.csv, .xls, .tex) or sheets without embedded media simply return empty maps
   }
-  return cellImageMap;
+  return { cellImageMap, dispImgMap };
 }
 
 /**
@@ -263,9 +481,9 @@ export function cleanOptionText(text: string): string {
     return normalizeHarakatText(raw);
   }
 
-  // Only strip unambiguous option labels like "A. ", "B) ", "(C) ", "[D] ", "A: "
+  // Only strip unambiguous option labels like "A. ", "B) ", "(C) ", "[D] ", "E: "
   // Avoid stripping "a - b" or "a-b" algebraic expressions!
-  const prefixRegex = /^(\s*(?:(\(|\[)[A-Da-d](\)|\])|[A-Da-d](\)|\.|\:))\s+)/;
+  const prefixRegex = /^(\s*(?:(\(|\[)[A-Ea-e](\)|\])|[A-Ea-e](\)|\.|\:))\s+)/;
   let cleaned = raw;
   if (prefixRegex.test(raw)) {
     const candidate = raw.replace(prefixRegex, '').trim();
@@ -278,11 +496,16 @@ export function cleanOptionText(text: string): string {
 }
 
 /**
- * Safely extract a raw string from a SheetJS cell object, recovering LaTeX/math formulas
- * when Excel mistakenly treats a cell starting with "=" (e.g. "= \frac{1}{2}") as a broken formula (#NAME?).
+ * Safely extract a raw string from a SheetJS cell object, recovering LaTeX/math formulas,
+ * Excel =IMAGE("...") formulas, and WPS =DISPIMG("...") cell image formulas.
  */
 function readSafeCellString(cell: XLSX.CellObject | undefined): string {
   if (!cell) return '';
+
+  // Preserve =IMAGE(...) or =DISPIMG(...) formulas directly so image resolvers can read them
+  if (typeof cell.f === 'string' && /(?:IMAGE|DISPIMG)\s*\(/i.test(cell.f)) {
+    return `=${cell.f.trim()}`;
+  }
 
   // If Excel flagged a formula error (e.g. #NAME?, #VALUE!) because the user typed "= \frac{1}{2}" or "= 2x+1"
   if (cell.t === 'e' && typeof cell.f === 'string' && cell.f.trim().length > 0) {
@@ -370,33 +593,37 @@ function normalizeMathForMatch(text: string): string {
 }
 
 /**
- * Resolves Kunci Jawaban ('A' | 'B' | 'C' | 'D') safely even when options or key contain LaTeX.
+ * Resolves Kunci Jawaban ('A' | 'B' | 'C' | 'D' | 'E') safely even when options or key contain LaTeX or 5 choices.
  */
 function resolveCorrectAnswer(
   rawKey: string,
-  options: { A: string; B: string; C: string; D: string },
-  rawOptions: { A: string; B: string; C: string; D: string }
-): 'A' | 'B' | 'C' | 'D' {
+  options: { A: string; B: string; C: string; D: string; E?: string },
+  rawOptions: { A: string; B: string; C: string; D: string; E?: string },
+  hasOptionE: boolean = false
+): OptionKey {
   const trimmed = String(rawKey || '').trim();
   if (!trimmed) return 'A';
 
   const upper = trimmed.toUpperCase();
+  const validSet: OptionKey[] = hasOptionE ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'];
+  const toAllowed = (k: OptionKey): OptionKey => (validSet.includes(k) ? k : 'A');
 
-  // 1. Direct single letter A/B/C/D or A./A)/A: or (A)/[A]
-  const directLetter = upper.match(/^(?:\(|\[)?([ABCD])(?:\)|\]|\.|\:)?$/);
+  // 1. Direct single letter A-E or A./A)/A: or (A)/[A]
+  const directLetter = upper.match(/^(?:\(|\[)?([ABCDE])(?:\)|\]|\.|\:)?$/);
   if (directLetter) {
-    return directLetter[1] as 'A' | 'B' | 'C' | 'D';
+    return toAllowed(directLetter[1] as OptionKey);
   }
 
-  // 2. Numeric key 1/2/3/4
+  // 2. Numeric key 1/2/3/4/5
   if (upper === '1') return 'A';
   if (upper === '2') return 'B';
   if (upper === '3') return 'C';
   if (upper === '4') return 'D';
+  if (upper === '5') return toAllowed('E');
 
-  // 3. Labeled key like "Pilihan B", "Opsi C", "Option D", "Jawaban B", "Kunci: C"
+  // 3. Labeled key like "Pilihan B", "Opsi E", "Option D", "Jawaban B", "Kunci: C"
   const labeledMatch = upper.match(
-    /(?:PILIHAN|OPSI|OPTION|OPT|JAWABAN|KUNCI|ANSWER|CHOICE|HURUF)\s*[:\-]?\s*\(?([ABCD1-4])\)?/i
+    /(?:PILIHAN|OPSI|OPTION|OPT|JAWABAN|KUNCI|ANSWER|CHOICE|HURUF)\s*[:\-]?\s*\(?([ABCDE1-5])\)?/i
   );
   if (labeledMatch) {
     const token = labeledMatch[1].toUpperCase();
@@ -404,15 +631,15 @@ function resolveCorrectAnswer(
     if (token === '2') return 'B';
     if (token === '3') return 'C';
     if (token === '4') return 'D';
-    if (token === 'A' || token === 'B' || token === 'C' || token === 'D') {
-      return token;
+    if (token === '5') return toAllowed('E');
+    if (['A', 'B', 'C', 'D', 'E'].includes(token)) {
+      return toAllowed(token as OptionKey);
     }
   }
 
   // 4. Exact or math-normalized comparison with option text (handles LaTeX answers like "$\frac{1}{2}$")
   const normKeyMath = normalizeMathForMatch(trimmed);
-  const keys: ('A' | 'B' | 'C' | 'D')[] = ['A', 'B', 'C', 'D'];
-  for (const k of keys) {
+  for (const k of validSet) {
     const optClean = options[k];
     const optRaw = rawOptions[k];
     if (
@@ -423,16 +650,16 @@ function resolveCorrectAnswer(
     }
   }
 
-  // 5. Starts with "A. ...", "B) ..."
-  const startMatch = upper.match(/^(?:\(|\[)?([ABCD])(?:\)|\]|\.|\:)\s+/);
+  // 5. Starts with "A. ...", "E) ..."
+  const startMatch = upper.match(/^(?:\(|\[)?([ABCDE])(?:\)|\]|\.|\:)\s+/);
   if (startMatch) {
-    return startMatch[1] as 'A' | 'B' | 'C' | 'D';
+    return toAllowed(startMatch[1] as OptionKey);
   }
 
-  // 6. Standalone word boundary letter A/B/C/D (never grabs 'A' from "JAWABAN" or "\FRAC")
-  const wordBoundaryMatch = upper.match(/(?:^|[\s(:])([ABCD])(?:$|[\s).,:])/);
+  // 6. Standalone word boundary letter A-E (never grabs 'A' from "JAWABAN" or "\FRAC")
+  const wordBoundaryMatch = upper.match(/(?:^|[\s(:])([ABCDE])(?:$|[\s).,:])/);
   if (wordBoundaryMatch) {
-    return wordBoundaryMatch[1] as 'A' | 'B' | 'C' | 'D';
+    return toAllowed(wordBoundaryMatch[1] as OptionKey);
   }
 
   return 'A';
@@ -446,12 +673,14 @@ interface ColumnMap {
   colOptB: number;
   colOptC: number;
   colOptD: number;
+  colOptE: number;
   colKey: number;
   colQuestionImg: number;
   colImgA: number;
   colImgB: number;
   colImgC: number;
   colImgD: number;
+  colImgE: number;
   colExplanation: number;
 }
 
@@ -475,6 +704,7 @@ const OPT_A_KEYS = ['Pilihan A', 'Option A', 'Opsi A', 'Jawaban A', 'Choice A', 
 const OPT_B_KEYS = ['Pilihan B', 'Option B', 'Opsi B', 'Jawaban B', 'Choice B', 'Opt B', 'B', 'Pilihan 2', 'Option 2', 'Opsi 2', 'Choice 2'];
 const OPT_C_KEYS = ['Pilihan C', 'Option C', 'Opsi C', 'Jawaban C', 'Choice C', 'Opt C', 'C', 'Pilihan 3', 'Option 3', 'Opsi 3', 'Choice 3'];
 const OPT_D_KEYS = ['Pilihan D', 'Option D', 'Opsi D', 'Jawaban D', 'Choice D', 'Opt D', 'D', 'Pilihan 4', 'Option 4', 'Opsi 4', 'Choice 4'];
+const OPT_E_KEYS = ['Pilihan E', 'Option E', 'Opsi E', 'Jawaban E', 'Choice E', 'Opt E', 'E', 'Pilihan 5', 'Option 5', 'Opsi 5', 'Choice 5'];
 
 const KEY_KEYS = [
   'Kunci Jawaban',
@@ -501,10 +731,11 @@ const QUESTION_IMG_KEYS = [
   'Laras Gambar',
 ];
 
-const IMG_A_KEYS = ['Gambar A', 'Visual A', 'Image A', 'Foto A', 'Gambar Pilihan A', 'Visual Pilihan A', 'Gambar Opsi A'];
-const IMG_B_KEYS = ['Gambar B', 'Visual B', 'Image B', 'Foto B', 'Gambar Pilihan B', 'Visual Pilihan B', 'Gambar Opsi B'];
-const IMG_C_KEYS = ['Gambar C', 'Visual C', 'Image C', 'Foto C', 'Gambar Pilihan C', 'Visual Pilihan C', 'Gambar Opsi C'];
-const IMG_D_KEYS = ['Gambar D', 'Visual D', 'Image D', 'Foto D', 'Gambar Pilihan D', 'Visual Pilihan D', 'Gambar Opsi D'];
+const IMG_A_KEYS = ['Gambar A', 'Visual A', 'Image A', 'Foto A', 'Gambar Pilihan A', 'Visual Pilihan A', 'Gambar Opsi A', 'Gambar 1', 'Image 1'];
+const IMG_B_KEYS = ['Gambar B', 'Visual B', 'Image B', 'Foto B', 'Gambar Pilihan B', 'Visual Pilihan B', 'Gambar Opsi B', 'Gambar 2', 'Image 2'];
+const IMG_C_KEYS = ['Gambar C', 'Visual C', 'Image C', 'Foto C', 'Gambar Pilihan C', 'Visual Pilihan C', 'Gambar Opsi C', 'Gambar 3', 'Image 3'];
+const IMG_D_KEYS = ['Gambar D', 'Visual D', 'Image D', 'Foto D', 'Gambar Pilihan D', 'Visual Pilihan D', 'Gambar Opsi D', 'Gambar 4', 'Image 4'];
+const IMG_E_KEYS = ['Gambar E', 'Visual E', 'Image E', 'Foto E', 'Gambar Pilihan E', 'Visual Pilihan E', 'Gambar Opsi E', 'Gambar 5', 'Image 5'];
 
 const EXPLANATION_KEYS = [
   'Pembahasan',
@@ -517,6 +748,7 @@ const EXPLANATION_KEYS = [
 
 /**
  * Scans the first 15 rows of a sheet to find the true header row (skipping title/banner rows),
+ * supporting both 4-option (A-D) and 5-option (A-E) sheets with optional image columns,
  * and falls back gracefully to positional columns if the sheet has no headers.
  */
 function detectColumns(matrix: string[][]): ColumnMap | null {
@@ -534,12 +766,14 @@ function detectColumns(matrix: string[][]): ColumnMap | null {
     const colOptB = findColumnIndex(row, OPT_B_KEYS, imgExcludes);
     const colOptC = findColumnIndex(row, OPT_C_KEYS, imgExcludes);
     const colOptD = findColumnIndex(row, OPT_D_KEYS, imgExcludes);
+    const colOptE = findColumnIndex(row, OPT_E_KEYS, imgExcludes);
     const colKey = findColumnIndex(row, KEY_KEYS, imgExcludes);
     const colQuestionImg = findColumnIndex(row, QUESTION_IMG_KEYS);
     const colImgA = findColumnIndex(row, IMG_A_KEYS);
     const colImgB = findColumnIndex(row, IMG_B_KEYS);
     const colImgC = findColumnIndex(row, IMG_C_KEYS);
     const colImgD = findColumnIndex(row, IMG_D_KEYS);
+    const colImgE = findColumnIndex(row, IMG_E_KEYS);
     const colExplanation = findColumnIndex(row, EXPLANATION_KEYS, imgExcludes);
 
     let score = 0;
@@ -548,6 +782,8 @@ function detectColumns(matrix: string[][]): ColumnMap | null {
     if (colOptB !== -1) score += 2;
     if (colOptC !== -1) score += 1;
     if (colOptD !== -1) score += 1;
+    if (colOptE !== -1) score += 1;
+    if (colImgA !== -1 || colImgB !== -1) score += 2;
     if (colKey !== -1) score += 2;
 
     if (score > bestScore && score >= 4) {
@@ -560,20 +796,28 @@ function detectColumns(matrix: string[][]): ColumnMap | null {
         colOptB,
         colOptC,
         colOptD,
+        colOptE,
         colKey,
         colQuestionImg,
         colImgA,
         colImgB,
         colImgC,
         colImgD,
+        colImgE,
         colExplanation,
       };
     }
   }
 
   if (bestMap) {
-    // If question column matched but option columns didn't (e.g. non-standard labels), infer adjacent columns
-    if (bestMap.colQuestion !== -1 && bestMap.colOptA === -1 && bestMap.colOptB === -1) {
+    // If question column matched but option text columns didn't (and no dedicated option image columns matched), infer adjacent columns
+    if (
+      bestMap.colQuestion !== -1 &&
+      bestMap.colOptA === -1 &&
+      bestMap.colOptB === -1 &&
+      bestMap.colImgA === -1 &&
+      bestMap.colImgB === -1
+    ) {
       const base = bestMap.colQuestion;
       bestMap.colOptA = base + 1;
       bestMap.colOptB = base + 2;
@@ -589,12 +833,18 @@ function detectColumns(matrix: string[][]): ColumnMap | null {
     const row = matrix[r] || [];
     const nonEmptyCount = row.filter((c) => c.length > 0).length;
     if (nonEmptyCount >= 5) {
-      // Check if col 0 looks like a sequence number ("1", "01", "No")
       const c0 = row[0] || '';
       const hasNumberCol =
         /^(?:no\.?|#|\d{1,4}\.?)$/i.test(c0) && row.length >= 6 && (row[1] || '').length > 0;
       const offset = hasNumberCol ? 1 : 0;
       const isProbableHeader = /^(?:no\.?|pertanyaan|soal|question)$/i.test(c0);
+
+      // Detect whether headerless sheet uses 5 options (A-E) + Key at offset+6, vs 4 options (A-D) + Key at offset+5
+      const sampleRow = isProbableHeader ? (matrix[r + 1] || row) : row;
+      const valAt5 = String(sampleRow[offset + 5] || '').trim();
+      const valAt6 = String(sampleRow[offset + 6] || '').trim();
+      const looksLikeSingleKey = (v: string) => /^(?:\(|\[)?[A-Ea-e1-5](?:\)|\]|\.|\:)?$/.test(v);
+      const isFiveOptionPositional = !looksLikeSingleKey(valAt5) && looksLikeSingleKey(valAt6);
 
       return {
         headerRowIdx: isProbableHeader ? r : -1,
@@ -604,13 +854,21 @@ function detectColumns(matrix: string[][]): ColumnMap | null {
         colOptB: offset + 2,
         colOptC: offset + 3,
         colOptD: offset + 4,
-        colKey: offset + 5,
+        colOptE: isFiveOptionPositional ? offset + 5 : -1,
+        colKey: isFiveOptionPositional ? offset + 6 : offset + 5,
         colQuestionImg: -1,
         colImgA: -1,
         colImgB: -1,
         colImgC: -1,
         colImgD: -1,
-        colExplanation: row.length > offset + 6 ? offset + 6 : -1,
+        colImgE: -1,
+        colExplanation: isFiveOptionPositional
+          ? row.length > offset + 7
+            ? offset + 7
+            : -1
+          : row.length > offset + 6
+          ? offset + 6
+          : -1,
       };
     }
   }
@@ -619,18 +877,32 @@ function detectColumns(matrix: string[][]): ColumnMap | null {
 }
 
 /**
- * Parses a single worksheet matrix into FlashcardQuestion[]
+ * Resolves a WPS/Excel =DISPIMG("ID_xxx", 1) formula cell against dispImgMap
+ */
+function resolveDispImg(cellText: string, dispImgMap: Map<string, string>): string | undefined {
+  if (!cellText || dispImgMap.size === 0) return undefined;
+  const m = cellText.match(/DISPIMG\s*\(\s*["']([^"']+)["']/i);
+  if (m && m[1]) {
+    return dispImgMap.get(m[1]);
+  }
+  return undefined;
+}
+
+/**
+ * Parses a single worksheet matrix into FlashcardQuestion[] (supporting A-D, A-E, and image options)
  */
 function parseSheetMatrix(
   matrix: string[][],
   startRowOffset: number,
   startColOffset: number,
-  embeddedImages: Map<string, string>
+  embeddedMedia: ExtractedExcelMedia
 ): FlashcardQuestion[] {
   if (!matrix || matrix.length === 0) return [];
 
   const colMap = detectColumns(matrix);
   if (!colMap) return [];
+
+  const { cellImageMap, dispImgMap } = embeddedMedia;
 
   const {
     dataStartRow,
@@ -639,12 +911,14 @@ function parseSheetMatrix(
     colOptB,
     colOptC,
     colOptD,
+    colOptE,
     colKey,
     colQuestionImg,
     colImgA,
     colImgB,
     colImgC,
     colImgD,
+    colImgE,
     colExplanation,
   } = colMap;
 
@@ -657,19 +931,68 @@ function parseSheetMatrix(
     if (colIdx < 0) return undefined;
     const absRow = startRowOffset + matrixRowIdx;
     const absCol = startColOffset + colIdx;
-    return embeddedImages.get(`${absRow}:${absCol}`);
+    return cellImageMap.get(`${absRow}:${absCol}`);
+  };
+
+  const resolveOptionData = (
+    row: string[],
+    rowIdx: number,
+    colOpt: number,
+    colImg: number,
+    fallbackLabel: string,
+    isOptionalE: boolean = false
+  ): { cleanText: string; rawText: string; image?: string; hasContent: boolean } => {
+    const rawOptCell = getCellText(row, colOpt);
+    const rawImgCell = getCellText(row, colImg);
+
+    const dispFromImgCol = resolveDispImg(rawImgCell, dispImgMap);
+    const dispFromOptCol = resolveDispImg(rawOptCell, dispImgMap);
+    const urlFromImgCol = normalizeImageUrl(rawImgCell);
+    const urlFromOptCol = normalizeImageUrl(rawOptCell);
+
+    const image =
+      urlFromImgCol ||
+      dispFromImgCol ||
+      getEmbeddedAt(rowIdx, colImg) ||
+      urlFromOptCol ||
+      dispFromOptCol ||
+      getEmbeddedAt(rowIdx, colOpt);
+
+    // Strip pure image URLs, =IMAGE(...), or =DISPIMG(...) formulas from option text so they don't show raw URLs/formulas!
+    const isOptCellPureImage = Boolean(urlFromOptCol || dispFromOptCol || /^=\s*(?:_xlfn\.)?(?:IMAGE|DISPIMG)\s*\(/i.test(rawOptCell));
+    const textCandidate = isOptCellPureImage ? '' : rawOptCell;
+
+    const hasContent = Boolean(textCandidate.trim() || image);
+    const rawText = textCandidate || (image || isOptionalE ? '' : fallbackLabel);
+    const cleanText = cleanOptionText(rawText);
+
+    return { cleanText, rawText, image, hasContent };
   };
 
   const questions: FlashcardQuestion[] = [];
 
   for (let r = dataStartRow; r < matrix.length; r++) {
     const row = matrix[r] || [];
-    const rawQuestionText = getCellText(row, colQuestion);
+    const rawQuestionCell = getCellText(row, colQuestion);
+    const rawQuestionImgCell = getCellText(row, colQuestionImg);
+
+    const dispQImg = resolveDispImg(rawQuestionImgCell, dispImgMap) || resolveDispImg(rawQuestionCell, dispImgMap);
+    const urlQImg = normalizeImageUrl(rawQuestionImgCell) || normalizeImageUrl(rawQuestionCell);
 
     const questionImage =
-      normalizeImageUrl(getCellText(row, colQuestionImg)) ||
+      normalizeImageUrl(rawQuestionImgCell) ||
+      resolveDispImg(rawQuestionImgCell, dispImgMap) ||
       getEmbeddedAt(r, colQuestionImg) ||
+      urlQImg ||
+      dispQImg ||
       getEmbeddedAt(r, colQuestion);
+
+    const isQCellPureImage = Boolean(
+      normalizeImageUrl(rawQuestionCell) ||
+        resolveDispImg(rawQuestionCell, dispImgMap) ||
+        /^=\s*(?:_xlfn\.)?(?:IMAGE|DISPIMG)\s*\(/i.test(rawQuestionCell)
+    );
+    const rawQuestionText = isQCellPureImage ? '' : rawQuestionCell;
 
     if (!rawQuestionText && !questionImage) {
       continue;
@@ -677,64 +1000,50 @@ function parseSheetMatrix(
 
     const questionText = rawQuestionText || 'Perhatikan gambar visual di bawah ini:';
 
-    const imgA =
-      normalizeImageUrl(getCellText(row, colImgA)) ||
-      getEmbeddedAt(r, colImgA) ||
-      getEmbeddedAt(r, colOptA);
-    const imgB =
-      normalizeImageUrl(getCellText(row, colImgB)) ||
-      getEmbeddedAt(r, colImgB) ||
-      getEmbeddedAt(r, colOptB);
-    const imgC =
-      normalizeImageUrl(getCellText(row, colImgC)) ||
-      getEmbeddedAt(r, colImgC) ||
-      getEmbeddedAt(r, colOptC);
-    const imgD =
-      normalizeImageUrl(getCellText(row, colImgD)) ||
-      getEmbeddedAt(r, colImgD) ||
-      getEmbeddedAt(r, colOptD);
-
-    const rawCellA = getCellText(row, colOptA);
-    const rawCellB = getCellText(row, colOptB);
-    const rawCellC = getCellText(row, colOptC);
-    const rawCellD = getCellText(row, colOptD);
-
-    const directUrlA = normalizeImageUrl(rawCellA);
-    const directUrlB = normalizeImageUrl(rawCellB);
-    const directUrlC = normalizeImageUrl(rawCellC);
-    const directUrlD = normalizeImageUrl(rawCellD);
-
-    const finalImgA = imgA || directUrlA;
-    const finalImgB = imgB || directUrlB;
-    const finalImgC = imgC || directUrlC;
-    const finalImgD = imgD || directUrlD;
-
-    const rawOptA = directUrlA ? '' : rawCellA || (finalImgA ? '' : 'Pilihan A');
-    const rawOptB = directUrlB ? '' : rawCellB || (finalImgB ? '' : 'Pilihan B');
-    const rawOptC = directUrlC ? '' : rawCellC || (finalImgC ? '' : 'Pilihan C');
-    const rawOptD = directUrlD ? '' : rawCellD || (finalImgD ? '' : 'Pilihan D');
-
-    const optA = cleanOptionText(rawOptA);
-    const optB = cleanOptionText(rawOptB);
-    const optC = cleanOptionText(rawOptC);
-    const optD = cleanOptionText(rawOptD);
+    const optDataA = resolveOptionData(row, r, colOptA, colImgA, 'Pilihan A');
+    const optDataB = resolveOptionData(row, r, colOptB, colImgB, 'Pilihan B');
+    const optDataC = resolveOptionData(row, r, colOptC, colImgC, 'Pilihan C');
+    const optDataD = resolveOptionData(row, r, colOptD, colImgD, 'Pilihan D');
+    const optDataE = resolveOptionData(row, r, colOptE, colImgE, 'Pilihan E', true);
 
     const rawKey = getCellText(row, colKey);
-    const correctAnswer = resolveCorrectAnswer(
-      rawKey,
-      { A: optA, B: optB, C: optC, D: optD },
-      { A: rawOptA, B: rawOptB, C: rawOptC, D: rawOptD }
-    );
+    const keyLooksLikeE = /^(?:\(|\[)?(?:E|5)(?:\)|\]|\.|\:)?$/i.test(rawKey.trim());
+    const hasOptionE = Boolean(optDataE.hasContent || keyLooksLikeE);
+
+    const optionsObj: FlashcardQuestion['options'] = {
+      A: optDataA.cleanText,
+      B: optDataB.cleanText,
+      C: optDataC.cleanText,
+      D: optDataD.cleanText,
+      ...(hasOptionE ? { E: optDataE.cleanText } : {}),
+    };
+
+    const rawOptionsObj = {
+      A: optDataA.rawText,
+      B: optDataB.rawText,
+      C: optDataC.rawText,
+      D: optDataD.rawText,
+      ...(hasOptionE ? { E: optDataE.rawText } : {}),
+    };
+
+    const correctAnswer = resolveCorrectAnswer(rawKey, optionsObj, rawOptionsObj, hasOptionE);
 
     const explanation = getCellText(row, colExplanation) || undefined;
 
-    const hasOptionImages = Boolean(finalImgA || finalImgB || finalImgC || finalImgD);
+    const hasOptionImages = Boolean(
+      optDataA.image ||
+        optDataB.image ||
+        optDataC.image ||
+        optDataD.image ||
+        (hasOptionE && optDataE.image)
+    );
     const optionImages = hasOptionImages
       ? {
-          ...(finalImgA ? { A: finalImgA } : {}),
-          ...(finalImgB ? { B: finalImgB } : {}),
-          ...(finalImgC ? { C: finalImgC } : {}),
-          ...(finalImgD ? { D: finalImgD } : {}),
+          ...(optDataA.image ? { A: optDataA.image } : {}),
+          ...(optDataB.image ? { B: optDataB.image } : {}),
+          ...(optDataC.image ? { C: optDataC.image } : {}),
+          ...(optDataD.image ? { D: optDataD.image } : {}),
+          ...(hasOptionE && optDataE.image ? { E: optDataE.image } : {}),
         }
       : undefined;
 
@@ -742,12 +1051,7 @@ function parseSheetMatrix(
       id: `q-${r}-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
       question: questionText,
       ...(questionImage ? { imageUrl: questionImage } : {}),
-      options: {
-        A: optA,
-        B: optB,
-        C: optC,
-        D: optD,
-      },
+      options: optionsObj,
       ...(optionImages ? { optionImages } : {}),
       correctAnswer,
       ...(explanation ? { explanation } : {}),
@@ -815,35 +1119,57 @@ function parseLatexQuizText(rawText: string): FlashcardQuestion[] {
       const afterChoices = block.slice((choicesMatch.index || 0) + choicesMatch[0].length);
 
       const choiceRegex = /\\(CorrectChoice|choice)\b([\s\S]*?)(?=\\(?:CorrectChoice|choice)\b|$)/g;
-      const parsedOpts: { text: string; isCorrect: boolean }[] = [];
+      const parsedOpts: { text: string; image?: string; isCorrect: boolean }[] = [];
       let m: RegExpExecArray | null;
       while ((m = choiceRegex.exec(choicesBody)) !== null) {
+        const rawChoice = m[2].trim();
+        const choiceImg = normalizeImageUrl(rawChoice);
+        const cleanedChoice = choiceImg
+          ? cleanOptionText(rawChoice.replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]+\}/g, '').trim())
+          : cleanOptionText(rawChoice);
         parsedOpts.push({
           isCorrect: m[1] === 'CorrectChoice',
-          text: cleanOptionText(m[2].trim()),
+          text: cleanedChoice,
+          image: choiceImg,
         });
       }
 
       if (!questionText || parsedOpts.length < 2) return;
 
-      const letters: ('A' | 'B' | 'C' | 'D')[] = ['A', 'B', 'C', 'D'];
-      let correctAnswer: 'A' | 'B' | 'C' | 'D' = 'A';
-      parsedOpts.slice(0, 4).forEach((o, i) => {
+      const hasFiveOpts = parsedOpts.length >= 5;
+      const letters: OptionKey[] = hasFiveOpts ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'];
+      let correctAnswer: OptionKey = 'A';
+      parsedOpts.slice(0, letters.length).forEach((o, i) => {
         if (o.isCorrect) correctAnswer = letters[i];
       });
 
       const solMatch = afterChoices.match(/\\begin\{solution\}([\s\S]*?)\\end\{solution\}/);
       const explanation = solMatch ? solMatch[1].trim() : undefined;
 
+      const qImg = normalizeImageUrl(questionText);
+      const cleanQText = qImg
+        ? questionText.replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]+\}/g, '').trim() ||
+          'Perhatikan gambar visual di bawah ini:'
+        : questionText;
+
+      const optionImagesObj: Partial<Record<OptionKey, string>> = {};
+      letters.forEach((ltr, i) => {
+        if (parsedOpts[i]?.image) optionImagesObj[ltr] = parsedOpts[i].image;
+      });
+      const hasAnyOptImg = Object.keys(optionImagesObj).length > 0;
+
       questions.push({
         id: `tex-q-${idx}-${Date.now().toString(36)}`,
-        question: questionText,
+        question: cleanQText,
+        ...(qImg ? { imageUrl: qImg } : {}),
         options: {
-          A: parsedOpts[0]?.text || 'Pilihan A',
-          B: parsedOpts[1]?.text || 'Pilihan B',
-          C: parsedOpts[2]?.text || 'Pilihan C',
-          D: parsedOpts[3]?.text || 'Pilihan D',
+          A: parsedOpts[0]?.text || (optionImagesObj.A ? '' : 'Pilihan A'),
+          B: parsedOpts[1]?.text || (optionImagesObj.B ? '' : 'Pilihan B'),
+          C: parsedOpts[2]?.text || (optionImagesObj.C ? '' : 'Pilihan C'),
+          D: parsedOpts[3]?.text || (optionImagesObj.D ? '' : 'Pilihan D'),
+          ...(hasFiveOpts ? { E: parsedOpts[4]?.text || (optionImagesObj.E ? '' : 'Pilihan E') } : {}),
         },
+        ...(hasAnyOptImg ? { optionImages: optionImagesObj } : {}),
         correctAnswer,
         ...(explanation ? { explanation } : {}),
       });
@@ -865,11 +1191,14 @@ function parseLatexQuizText(rawText: string): FlashcardQuestion[] {
       .map((r) => r.split(/(?<!\\)&/).map((cell) => cell.replace(/\\&/g, '&').trim()))
       .filter((cols) => cols.length >= 5);
 
-    const tableQuestions = parseSheetMatrix(matrix, 0, 0, new Map());
+    const tableQuestions = parseSheetMatrix(matrix, 0, 0, {
+      cellImageMap: new Map(),
+      dispImgMap: new Map(),
+    });
     if (tableQuestions.length > 0) return tableQuestions;
   }
 
-  // Pattern 3: Enumerate (\item) or numbered (1. / 2.) blocks with A./B./C./D. options
+  // Pattern 3: Enumerate (\item) or numbered (1. / 2.) blocks with A.-E. options
   const normalizedBody = body
     .replace(/\\begin\{(?:enumerate|itemize)\}(?:\[[^\]]*\])?/g, '\n')
     .replace(/\\end\{(?:enumerate|itemize)\}/g, '\n');
@@ -885,7 +1214,8 @@ function parseLatexQuizText(rawText: string): FlashcardQuestion[] {
     if (lines.length < 3) return;
 
     const qLines: string[] = [];
-    const optMap: Partial<Record<'A' | 'B' | 'C' | 'D', string>> = {};
+    const optMap: Partial<Record<OptionKey, string>> = {};
+    const optImgMap: Partial<Record<OptionKey, string>> = {};
     let rawKey = '';
     let explanation = '';
 
@@ -902,10 +1232,22 @@ function parseLatexQuizText(rawText: string): FlashcardQuestion[] {
         explanation = expMatch[1].trim();
         continue;
       }
-      const optMatch = line.match(/^(?:\\item\s+)?(?:\(|\[)?([A-Da-d])(?:\)|\]|\.|\:)\s+(.+)$/);
+      const optMatch = line.match(/^(?:\\item\s+)?(?:\(|\[)?([A-Ea-e])(?:\)|\]|\.|\:)\s+(.+)$/);
       if (optMatch) {
-        const letter = optMatch[1].toUpperCase() as 'A' | 'B' | 'C' | 'D';
-        optMap[letter] = cleanOptionText(optMatch[2]);
+        const letter = optMatch[1].toUpperCase() as OptionKey;
+        const val = optMatch[2].trim();
+        const imgUrl = normalizeImageUrl(val);
+        if (imgUrl) {
+          optImgMap[letter] = imgUrl;
+          const strippedText = val
+            .replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]+\}/g, '')
+            .replace(/<img\b[^>]*>/gi, '')
+            .replace(/^!\[[^\]]*\]\([^)]+\)$/, '')
+            .trim();
+          optMap[letter] = strippedText === imgUrl ? '' : cleanOptionText(strippedText);
+        } else {
+          optMap[letter] = cleanOptionText(val);
+        }
         continue;
       }
       if (Object.keys(optMap).length === 0) {
@@ -914,18 +1256,24 @@ function parseLatexQuizText(rawText: string): FlashcardQuestion[] {
     }
 
     const questionText = qLines.join('\n').trim();
-    if (questionText && optMap.A && optMap.B) {
-      const options = {
-        A: optMap.A || 'Pilihan A',
-        B: optMap.B || 'Pilihan B',
-        C: optMap.C || 'Pilihan C',
-        D: optMap.D || 'Pilihan D',
+    const hasOptE = Boolean(optMap.E || optImgMap.E);
+    const hasOptA = Boolean(optMap.A || optImgMap.A);
+    const hasOptB = Boolean(optMap.B || optImgMap.B);
+    if (questionText && hasOptA && hasOptB) {
+      const options: FlashcardQuestion['options'] = {
+        A: optMap.A || (optImgMap.A ? '' : 'Pilihan A'),
+        B: optMap.B || (optImgMap.B ? '' : 'Pilihan B'),
+        C: optMap.C || (optImgMap.C ? '' : 'Pilihan C'),
+        D: optMap.D || (optImgMap.D ? '' : 'Pilihan D'),
+        ...(hasOptE ? { E: optMap.E || (optImgMap.E ? '' : 'Pilihan E') } : {}),
       };
+      const hasAnyOptImg = Object.keys(optImgMap).length > 0;
       questions.push({
         id: `tex-enum-${idx}-${Date.now().toString(36)}`,
         question: questionText,
         options,
-        correctAnswer: resolveCorrectAnswer(rawKey, options, options),
+        ...(hasAnyOptImg ? { optionImages: optImgMap } : {}),
+        correctAnswer: resolveCorrectAnswer(rawKey, options, options, hasOptE),
         ...(explanation ? { explanation } : {}),
       });
     }
@@ -1034,25 +1382,25 @@ export async function parseExcelQuizFile(file: File): Promise<FlashcardQuestion[
     const { matrix, startRowOffset, startColOffset } = worksheetToSafeMatrix(worksheet);
     if (!matrix || matrix.length === 0) continue;
 
-    // Extract any embedded images for this sheet (optional, non-blocking)
-    const embeddedImages = isTextSpreadsheet
-      ? new Map<string, string>()
+    // Extract any embedded images (floating drawings, Excel 365 Place-in-Cell, WPS DISPIMG)
+    const embeddedMedia: ExtractedExcelMedia = isTextSpreadsheet
+      ? { cellImageMap: new Map(), dispImgMap: new Map() }
       : await extractEmbeddedExcelImages(data, sIdx + 1);
 
-    const parsed = parseSheetMatrix(matrix, startRowOffset, startColOffset, embeddedImages);
+    const parsed = parseSheetMatrix(matrix, startRowOffset, startColOffset, embeddedMedia);
     if (parsed.length > 0) {
       return parsed;
     }
   }
 
   throw new Error(
-    'Tidak ditemukan soal yang valid. Pastikan kolom sesuai format: Pertanyaan, Pilihan A, Pilihan B, Pilihan C, Pilihan D, Kunci Jawaban (mendukung teks biasa, rumus LaTeX $...$, dan gambar visual).'
+    'Tidak ditemukan soal yang valid. Pastikan kolom sesuai format: Pertanyaan, Pilihan A–D (atau A–E), Kunci Jawaban (mendukung teks biasa, rumus LaTeX $...$, dan gambar visual di kolom Pilihan atau Gambar A–E).'
   );
 }
 
 /**
  * Downloads a ready-to-use template Excel (.xlsx) file matching the exact expected format,
- * including LaTeX math examples, OPTIONAL visual columns (Gambar Soal, Gambar A-D) & Pembahasan.
+ * including 5 options (Pilihan A-E), LaTeX math examples, OPTIONAL visual columns (Gambar Soal, Gambar A-E) & Pembahasan.
  */
 export function downloadExcelTemplate() {
   const templateData = [
@@ -1063,10 +1411,12 @@ export function downloadExcelTemplate() {
       'Pilihan B': '$6$',
       'Pilihan C': '$8$',
       'Pilihan D': '$12$',
+      'Pilihan E': '$16$',
       'Gambar A': '',
       'Gambar B': '',
       'Gambar C': '',
       'Gambar D': '',
+      'Gambar E': '',
       'Kunci Jawaban': 'C',
       'Pembahasan': 'Antiturunan $3x^2$ adalah $x^3$, sehingga $[x^3]_0^2 = 2^3 - 0^3 = 8$.',
     },
@@ -1076,11 +1426,13 @@ export function downloadExcelTemplate() {
       'Pilihan A': '$0$',
       'Pilihan B': '$2$',
       'Pilihan C': '$4$',
-      'Pilihan D': '$\\infty$',
+      'Pilihan D': '$6$',
+      'Pilihan E': '$\\infty$',
       'Gambar A': '',
       'Gambar B': '',
       'Gambar C': '',
       'Gambar D': '',
+      'Gambar E': '',
       'Kunci Jawaban': 'C',
       'Pembahasan': 'Faktorkan pembilang: $\\frac{(x-2)(x+2)}{x-2} = x + 2$, lalu substitusi $x = 2$ menghasilkan $4$.',
     },
@@ -1091,10 +1443,12 @@ export function downloadExcelTemplate() {
       'Pilihan B': 'Jakarta',
       'Pilihan C': 'Bandung',
       'Pilihan D': 'Medan',
+      'Pilihan E': 'Makassar',
       'Gambar A': '',
       'Gambar B': '',
       'Gambar C': '',
       'Gambar D': '',
+      'Gambar E': '',
       'Kunci Jawaban': 'B',
       'Pembahasan': 'Jakarta merupakan ibu kota negara Republik Indonesia.',
     },
@@ -1105,10 +1459,12 @@ export function downloadExcelTemplate() {
       'Pilihan B': '$17$',
       'Pilihan C': '$19$',
       'Pilihan D': '$21$',
+      'Pilihan E': '$23$',
       'Gambar A': '',
       'Gambar B': '',
       'Gambar C': '',
       'Gambar D': '',
+      'Gambar E': '',
       'Kunci Jawaban': 'B',
       'Pembahasan': '$\\sqrt{144} = 12$ dan $\\frac{15}{3} = 5$, sehingga $12 + 5 = 17$.',
     },
@@ -1117,13 +1473,15 @@ export function downloadExcelTemplate() {
       'Gambar Soal': '',
       'Pilihan A': 'Venus',
       'Pilihan B': 'Jupiter',
-      'Pilihan C': 'Mars',
-      'Pilihan D': 'Saturnus',
+      'Pilihan C': 'Saturnus',
+      'Pilihan D': 'Merkurius',
+      'Pilihan E': 'Mars',
       'Gambar A': '',
       'Gambar B': '',
       'Gambar C': '',
       'Gambar D': '',
-      'Kunci Jawaban': 'C',
+      'Gambar E': '',
+      'Kunci Jawaban': 'E',
       'Pembahasan': 'Mars berwarna kemerahan karena kandungan oksida besi di permukaannya.',
     },
   ];
@@ -1137,17 +1495,19 @@ export function downloadExcelTemplate() {
     { wch: 22 }, // Pilihan B
     { wch: 22 }, // Pilihan C
     { wch: 22 }, // Pilihan D
+    { wch: 22 }, // Pilihan E (Opsional - kosongkan jika hanya 4 opsi)
     { wch: 20 }, // Gambar A (Opsional)
     { wch: 20 }, // Gambar B (Opsional)
     { wch: 20 }, // Gambar C (Opsional)
     { wch: 20 }, // Gambar D (Opsional)
-    { wch: 15 }, // Kunci Jawaban
+    { wch: 20 }, // Gambar E (Opsional)
+    { wch: 15 }, // Kunci Jawaban (A/B/C/D/E)
     { wch: 44 }, // Pembahasan (Opsional)
   ];
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Soal Kuis');
-  XLSX.writeFile(workbook, 'Template_Soal_Wayground_LaTeX_Visual.xlsx');
+  XLSX.writeFile(workbook, 'Template_Soal_Diksinary_5Opsi_Visual.xlsx');
 }
 
 // Helper to create crisp inline SVG visual data URIs for the built-in Visual Demo Preset
@@ -1172,6 +1532,7 @@ export const SAMPLE_PRESET_QUIZZES: { title: string; desc: string; questions: Fl
           B: '$6$',
           C: '$9$',
           D: '$0$',
+          E: '$12$',
         },
         correctAnswer: 'B',
         explanation: 'Faktorkan menjadi $\\frac{(x-3)(x+3)}{x-3} = x + 3$. Substitusi $x = 3$ menghasilkan $3 + 3 = 6$.',
@@ -1184,6 +1545,7 @@ export const SAMPLE_PRESET_QUIZZES: { title: string; desc: string; questions: Fl
           B: '$1$',
           C: '$2$',
           D: '$\\pi$',
+          E: '$-2$',
         },
         correctAnswer: 'C',
         explanation: '$\\int_0^{\\pi} \\sin(x)\\,dx = [-\\cos(x)]_0^{\\pi} = -(-1) - (-1) = 2$.',
@@ -1196,6 +1558,7 @@ export const SAMPLE_PRESET_QUIZZES: { title: string; desc: string; questions: Fl
           B: '$5$',
           C: '$7$',
           D: '$25$',
+          E: '$12$',
         },
         correctAnswer: 'B',
         explanation: '$c = \\sqrt{3^2 + 4^2} = \\sqrt{9 + 16} = \\sqrt{25} = 5$.',
@@ -1208,6 +1571,7 @@ export const SAMPLE_PRESET_QUIZZES: { title: string; desc: string; questions: Fl
           B: '$x_1 = -2,\\; x_2 = -3$',
           C: '$x_1 = 1,\\; x_2 = 6$',
           D: '$x_1 = -1,\\; x_2 = 6$',
+          E: '$x_1 = 2,\\; x_2 = -3$',
         },
         correctAnswer: 'A',
         explanation: 'Persamaan $x^2 - 5x + 6 = (x - 2)(x - 3) = 0$ memiliki akar $x = 2$ dan $x = 3$.',
@@ -1215,8 +1579,8 @@ export const SAMPLE_PRESET_QUIZZES: { title: string; desc: string; questions: Fl
     ],
   },
   {
-    title: 'Kuis Visual Geometri & Pola (Demo Gambar)',
-    desc: '3 Soal dengan Visual Soal & Visual Pilihan A-D',
+    title: 'Kuis Visual Geometri & 5 Opsi Bergambar (A-E)',
+    desc: '3 Soal dengan Visual Soal & Visual Pilihan 5 Opsi (A-E) bergambar',
     questions: [
       {
         id: 'sample-vis-1',
@@ -1229,27 +1593,30 @@ export const SAMPLE_PRESET_QUIZZES: { title: string; desc: string; questions: Fl
           B: '6 Sudut',
           C: '7 Sudut',
           D: '8 Sudut',
+          E: '9 Sudut',
         },
         correctAnswer: 'B',
         explanation: 'Heksagon (segi enam) memiliki 6 sisi dan 6 sudut dalam.',
       },
       {
         id: 'sample-vis-2',
-        question: 'Manakah gambar visual yang menunjukkan bentuk Segitiga Sama Sisi berwarna Emas?',
+        question: 'Manakah gambar visual yang menunjukkan bentuk Bintang Hijau Zamrud (5 Opsi A–E)?',
         options: {
           A: 'Lingkaran Cyan',
           B: 'Persegi Ungu',
           C: 'Segitiga Emas',
           D: 'Belah Ketupat Merah',
+          E: 'Bintang Hijau',
         },
         optionImages: {
           A: svgDataUri(`<rect width="320" height="180" rx="16" fill="#0f172a"/><circle cx="160" cy="90" r="56" fill="rgba(34,211,238,0.25)" stroke="#22d3ee" stroke-width="6"/>`),
           B: svgDataUri(`<rect width="320" height="180" rx="16" fill="#0f172a"/><rect x="108" y="38" width="104" height="104" rx="8" fill="rgba(168,85,247,0.25)" stroke="#a855f7" stroke-width="6"/>`),
           C: svgDataUri(`<rect width="320" height="180" rx="16" fill="#0f172a"/><polygon points="160,28 228,146 92,146" fill="rgba(251,191,36,0.28)" stroke="#fbbf24" stroke-width="6"/>`),
           D: svgDataUri(`<rect width="320" height="180" rx="16" fill="#0f172a"/><polygon points="160,24 226,90 160,156 94,90" fill="rgba(244,63,94,0.25)" stroke="#f43f5e" stroke-width="6"/>`),
+          E: svgDataUri(`<rect width="320" height="180" rx="16" fill="#0f172a"/><polygon points="160,22 178,68 228,72 189,104 202,152 160,124 118,152 131,104 92,72 142,68" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="6"/>`),
         },
-        correctAnswer: 'C',
-        explanation: 'Opsi C menampilkan segitiga sama sisi berwarna emas (#fbbf24).',
+        correctAnswer: 'E',
+        explanation: 'Opsi yang benar menampilkan bentuk bintang berwarna hijau zamrud.',
       },
       {
         id: 'sample-vis-3',
@@ -1262,6 +1629,7 @@ export const SAMPLE_PRESET_QUIZZES: { title: string; desc: string; questions: Fl
           B: 'Serong Kiri Bawah (Barat Daya)',
           C: 'Lurus Ke Bawah (Selatan)',
           D: 'Lurus Ke Kiri (Barat)',
+          E: 'Serong Kiri Atas (Barat Laut)',
         },
         correctAnswer: 'A',
         explanation: 'Gabungan vektor ke kanan dan ke atas menghasilkan resultan serong kanan atas.',

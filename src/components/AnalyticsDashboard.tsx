@@ -430,25 +430,47 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                       </p>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
-                        <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-500/20">
-                          <span className="text-emerald-400 font-semibold">Kunci Jawaban:</span>{' '}
-                          <span className="font-bold text-white">
-                            {res.correctOption}. <MathText text={res.correctText} />
-                          </span>
+                        <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-500/20 flex flex-col gap-1.5">
+                          <div>
+                            <span className="text-emerald-400 font-semibold">Kunci Jawaban:</span>{' '}
+                            <span className="font-bold text-white">
+                              {res.correctOption}.{' '}
+                              {res.correctText ? <MathText text={res.correctText} /> : '(Gambar)'}
+                            </span>
+                          </div>
+                          {res.correctImage && (
+                            <img
+                              src={res.correctImage}
+                              alt={`Kunci ${res.correctOption}`}
+                              referrerPolicy="no-referrer"
+                              className="max-h-20 w-fit object-contain rounded-md border border-emerald-500/35 bg-slate-950/70 p-1"
+                            />
+                          )}
                         </div>
 
                         {!res.isCorrect && (
-                          <div className="p-2 rounded-lg bg-rose-950/40 border border-rose-500/20">
-                            <span className="text-rose-400 font-semibold">Jawaban Kamu:</span>{' '}
-                            <span className="font-bold text-white">
-                              {res.isTimedOut ? (
-                                'Tidak Dijawab'
-                              ) : (
-                                <>
-                                  {res.selectedOption}. <MathText text={res.selectedText || ''} />
-                                </>
-                              )}
-                            </span>
+                          <div className="p-2 rounded-lg bg-rose-950/40 border border-rose-500/20 flex flex-col gap-1.5">
+                            <div>
+                              <span className="text-rose-400 font-semibold">Jawaban Kamu:</span>{' '}
+                              <span className="font-bold text-white">
+                                {res.isTimedOut ? (
+                                  'Tidak Dijawab'
+                                ) : (
+                                  <>
+                                    {res.selectedOption}.{' '}
+                                    {res.selectedText ? <MathText text={res.selectedText} /> : '(Gambar)'}
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                            {!res.isTimedOut && res.selectedImage && (
+                              <img
+                                src={res.selectedImage}
+                                alt={`Pilihan ${res.selectedOption}`}
+                                referrerPolicy="no-referrer"
+                                className="max-h-20 w-fit object-contain rounded-md border border-rose-500/35 bg-slate-950/70 p-1"
+                              />
+                            )}
                           </div>
                         )}
                       </div>
