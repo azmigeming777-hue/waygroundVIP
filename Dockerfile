@@ -4,11 +4,11 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm install
+RUN npm install --include=dev
 
 COPY . .
 
-RUN npm run build
+RUN NODE_OPTIONS=--max-old-space-size=512 npm run build
 
 ENV NODE_ENV=production
 
