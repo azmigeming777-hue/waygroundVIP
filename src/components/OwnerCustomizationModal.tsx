@@ -20,23 +20,32 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  Flame,
+  Camera,
+  Trash2,
 } from 'lucide-react';
-import { UserProfile, OwnerNameEffect, OwnerNameAnimation, CustomBadgeItem } from '../types';
+import { UserProfile, OwnerNameEffect, OwnerNameAnimation, CustomBadgeItem, GodStyleId, GodDisplayRole } from '../types';
 import {
   OwnerNameText,
   OWNER_EFFECT_CONFIGS,
   OWNER_ANIMATION_CONFIGS,
   getDeterministicEffectForUsername,
 } from './OwnerNameText';
-import { OwnerBadge, VipBadge } from './OwnerBadge';
-import { UserAvatar } from './UserAvatar';
+import { OwnerBadge, VipBadge, GodBadge } from './OwnerBadge';
+import { UserAvatar, GodFireAvatarFrame, isImageAvatar } from './UserAvatar';
+import { GodInteractiveBackdrop } from './GodInteractiveBackdrop';
+import { prepareAvatarDataUrl } from '../utils/avatarUpload';
 import { OWNER_BADGES, getOwnerBadge } from '../utils/badges';
+import { GOD_STYLE_IDS, GOD_STYLE_CONFIGS, getGodStyleConfig } from '../utils/godStyles';
 import {
   updateOwnerStyle,
   fetchCustomBadges,
   activateVipStatus,
   fetchVipPassword,
   updateVipPassword,
+  updateGodAvatar,
+  fetchWebSecurityConfig,
+  updateWebSecurityConfig,
 } from '../utils/api';
 
 interface OwnerCustomizationModalProps {
@@ -44,6 +53,7 @@ interface OwnerCustomizationModalProps {
   onClose: () => void;
   currentUser: UserProfile;
   onProfileUpdated: (updatedUser: UserProfile) => void;
+  onSecurityUpdated?: (status: { isProtected: boolean; hint: string }) => void;
 }
 
 export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = ({
@@ -51,22 +61,50 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
   onClose,
   currentUser,
   onProfileUpdated,
+  onSecurityUpdated,
 }) => {
   if (!isOpen) return null;
 
-  const isOwner = Boolean(currentUser.isOwner);
-  const isVip = Boolean(currentUser.isVip || currentUser.isOwner);
+  const isGod = Boolean(currentUser.isGod);
+  const isOwner = Boolean(currentUser.isOwner || isGod);
+  const isVip = Boolean(currentUser.isVip || isOwner);
+
+  const ownerExclusiveEffects: OwnerNameEffect[] = ['sovereign-gold', 'celestial-aegis', 'imperial-amethyst', 'royal-emerald'];
+  const sanitizeNonGodEffect = (eff?: OwnerNameEffect): OwnerNameEffect => {
+    if (eff) {
+      if (!isGod && eff === 'crimson-inferno') {
+        return isOwner ? 'sovereign-gold' : isVip ? 'cyberpunk-rgb' : getDeterministicEffectForUsername(currentUser.username);
+      }
+      if (!isOwner && ownerExclusiveEffects.includes(eff)) {
+        return isVip ? 'cyberpunk-rgb' : getDeterministicEffectForUsername(currentUser.username);
+      }
+      return eff;
+    }
+    return isGod ? 'crimson-inferno' : isOwner ? 'sovereign-gold' : isVip ? 'cyberpunk-rgb' : getDeterministicEffectForUsername(currentUser.username);
+  };
 
   const [activeTab, setActiveTab] = useState<'name_effects' | 'badges'>('name_effects');
   const [displayName, setDisplayName] = useState(currentUser.displayName || currentUser.username);
   const [selectedEffect, setSelectedEffect] = useState<OwnerNameEffect>(
-    currentUser.ownerNameEffect || (isOwner ? 'gold-glow' : isVip ? 'cyberpunk-rgb' : getDeterministicEffectForUsername(currentUser.username))
+    sanitizeNonGodEffect(currentUser.ownerNameEffect)
   );
   const [selectedAnimation, setSelectedAnimation] = useState<OwnerNameAnimation>(
-    currentUser.ownerNameAnimation || (isOwner ? 'shimmer' : 'none')
+    currentUser.ownerNameAnimation || (isGod ? 'flame-flicker' : isOwner ? 'sovereign-float' : 'none')
   );
   const [selectedBadgeId, setSelectedBadgeId] = useState<string>(
     currentUser.activeBadgeId || (isOwner ? 'owner_crown' : '')
+  );
+  const [godBorderStyle, setGodBorderStyle] = useState<GodStyleId>(
+    currentUser.godBorderStyle || 'inferno-red'
+  );
+  const [godTitleStyle, setGodTitleStyle] = useState<GodStyleId>(
+    currentUser.godTitleStyle || 'inferno-red'
+  );
+  const [godNameStyle, setGodNameStyle] = useState<GodStyleId>(
+    currentUser.godNameStyle || 'inferno-red'
+  );
+  const [godDisplayRole, setGodDisplayRole] = useState<GodDisplayRole>(
+    currentUser.godDisplayRole || 'god'
   );
 
   const [customBadgesList, setCustomBadgesList] = useState<CustomBadgeItem[]>([]);
@@ -86,16 +124,30 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
   const [isUpdatingVipPass, setIsUpdatingVipPass] = useState(false);
   const [vipPassFeedback, setVipPassFeedback] = useState<string | null>(null);
 
+  // GOD Profile Photo Upload State
+  const [isUploadingGodAvatar, setIsUploadingGodAvatar] = useState(false);
+  const [godAvatarFeedback, setGodAvatarFeedback] = useState<string | null>(null);
+  const godAvatarInputRef = useRef<HTMLInputElement>(null);
+
+  // GOD Live Web Password Control State
+  const [webPasswordInput, setWebPasswordInput] = useState('');
+  const [webIsProtected, setWebIsProtected] = useState(true);
+  const [webHintInput, setWebHintInput] = useState('');
+  const [showWebPass, setShowWebPass] = useState(false);
+  const [isUpdatingWebPass, setIsUpdatingWebPass] = useState(false);
+  const [webPassFeedback, setWebPassFeedback] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDisplayName(currentUser.displayName || currentUser.username);
-    setSelectedEffect(
-      currentUser.ownerNameEffect ||
-        (isOwner ? 'gold-glow' : isVip ? 'cyberpunk-rgb' : getDeterministicEffectForUsername(currentUser.username))
-    );
-    setSelectedAnimation(currentUser.ownerNameAnimation || (isOwner ? 'shimmer' : 'none'));
+    setSelectedEffect(sanitizeNonGodEffect(currentUser.ownerNameEffect));
+    setSelectedAnimation(currentUser.ownerNameAnimation || (isGod ? 'flame-flicker' : isOwner ? 'sovereign-float' : 'none'));
     setSelectedBadgeId(currentUser.activeBadgeId || (isOwner ? 'owner_crown' : ''));
+    setGodBorderStyle(currentUser.godBorderStyle || 'inferno-red');
+    setGodTitleStyle(currentUser.godTitleStyle || 'inferno-red');
+    setGodNameStyle(currentUser.godNameStyle || 'inferno-red');
+    setGodDisplayRole(currentUser.godDisplayRole || 'god');
     if (isOwner) {
       loadFolderBadges();
       fetchVipPassword(currentUser.username).then((res) => {
@@ -105,7 +157,16 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
         }
       });
     }
-  }, [currentUser, isOpen, isOwner, isVip]);
+    if (isGod && isOpen) {
+      fetchWebSecurityConfig(currentUser.username).then((res) => {
+        if (res.success) {
+          if (typeof res.password === 'string') setWebPasswordInput(res.password);
+          if (typeof res.isProtected === 'boolean') setWebIsProtected(res.isProtected);
+          if (typeof res.hint === 'string') setWebHintInput(res.hint);
+        }
+      });
+    }
+  }, [currentUser, isOpen, isOwner, isVip, isGod]);
 
   const loadFolderBadges = async () => {
     try {
@@ -171,6 +232,98 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
     }
   };
 
+  const handleGodAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isGod) return;
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setErrorMessage(null);
+    setGodAvatarFeedback(null);
+    setIsUploadingGodAvatar(true);
+    try {
+      const base64Data = await prepareAvatarDataUrl(file);
+      const res = await updateGodAvatar(currentUser.username, base64Data, {
+        isGod: true,
+        displayName: currentUser.displayName,
+      });
+      if (res.success && res.user) {
+        onProfileUpdated(res.user);
+        setGodAvatarFeedback('Foto profil GOD berhasil diperbarui!');
+        setTimeout(() => setGodAvatarFeedback(null), 3500);
+      } else {
+        setErrorMessage(res.message || 'Gagal mengunggah foto profil GOD');
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Terjadi gangguan saat mengunggah foto profil'
+      );
+    } finally {
+      setIsUploadingGodAvatar(false);
+    }
+  };
+
+  const handleResetGodAvatar = async () => {
+    if (!isGod) return;
+    setErrorMessage(null);
+    setGodAvatarFeedback(null);
+    setIsUploadingGodAvatar(true);
+    try {
+      const res = await updateGodAvatar(currentUser.username, '✦', {
+        isGod: true,
+        displayName: currentUser.displayName,
+      });
+      if (res.success && res.user) {
+        onProfileUpdated(res.user);
+        setGodAvatarFeedback('Foto profil dikembalikan ke simbol bawaan.');
+        setTimeout(() => setGodAvatarFeedback(null), 3000);
+      } else {
+        setErrorMessage(res.message || 'Gagal mereset foto profil');
+      }
+    } catch {
+      setErrorMessage('Terjadi gangguan saat mereset foto profil');
+    } finally {
+      setIsUploadingGodAvatar(false);
+    }
+  };
+
+  const handleUpdateWebPassword = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!isGod) return;
+
+    const cleanPass = webPasswordInput.trim();
+    if (webIsProtected && cleanPass.length < 3) {
+      setErrorMessage('Password web minimal 3 karakter saat proteksi aktif');
+      return;
+    }
+
+    setErrorMessage(null);
+    setWebPassFeedback(null);
+    setIsUpdatingWebPass(true);
+    try {
+      const res = await updateWebSecurityConfig({
+        username: currentUser.username,
+        password: cleanPass || webPasswordInput,
+        isProtected: webIsProtected,
+        hint: webHintInput.trim(),
+      });
+      if (res.success) {
+        setWebPassFeedback(res.message || 'Password web berhasil diperbarui!');
+        onSecurityUpdated?.({
+          isProtected: typeof res.isProtected === 'boolean' ? res.isProtected : webIsProtected,
+          hint: typeof res.hint === 'string' ? res.hint : webHintInput.trim(),
+        });
+        setTimeout(() => setWebPassFeedback(null), 3500);
+      } else {
+        setErrorMessage(res.message || 'Gagal memperbarui password web');
+      }
+    } catch {
+      setErrorMessage('Terjadi gangguan saat menyimpan password web');
+    } finally {
+      setIsUpdatingWebPass(false);
+    }
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -208,6 +361,14 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
       ownerNameEffect: selectedEffect,
       ownerNameAnimation: selectedAnimation,
       activeBadgeId: isOwner ? selectedBadgeId : undefined,
+      ...(isGod
+        ? {
+            godBorderStyle,
+            godTitleStyle,
+            godNameStyle,
+            godDisplayRole,
+          }
+        : {}),
     });
 
     setIsSaving(false);
@@ -224,10 +385,26 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
     }
   };
 
+  const handleApplyAllGodStyle = (styleId: GodStyleId) => {
+    const cfg = getGodStyleConfig(styleId);
+    setGodBorderStyle(styleId);
+    setGodTitleStyle(styleId);
+    setGodNameStyle(styleId);
+    setSelectedEffect(cfg.linkedNameEffect);
+  };
+
   const handleResetToDefault = () => {
-    if (isOwner) {
-      setSelectedEffect('gold-glow');
-      setSelectedAnimation('shimmer');
+    if (isGod) {
+      setSelectedEffect('crimson-inferno');
+      setSelectedAnimation('flame-flicker');
+      setSelectedBadgeId('owner_crown');
+      setGodBorderStyle('inferno-red');
+      setGodTitleStyle('inferno-red');
+      setGodNameStyle('inferno-red');
+      setGodDisplayRole('god');
+    } else if (isOwner) {
+      setSelectedEffect('sovereign-gold');
+      setSelectedAnimation('sovereign-float');
       setSelectedBadgeId('owner_crown');
     } else if (isVip) {
       setSelectedEffect('cyberpunk-rgb');
@@ -239,8 +416,17 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
     setDisplayName(currentUser.username);
   };
 
-  // List of all 13 distinct color presets
+  // List of distinct color presets — 'crimson-inferno' is GOD-only; Sovereign presets are Owner/GOD-only!
   const availableEffects: OwnerNameEffect[] = [
+    ...(isGod ? (['crimson-inferno'] as OwnerNameEffect[]) : []),
+    ...(isOwner ? (['sovereign-gold', 'celestial-aegis', 'imperial-amethyst', 'royal-emerald'] as OwnerNameEffect[]) : []),
+    'prism-glass',
+    'aurora-borealis',
+    'sakura-blossom',
+    'cyber-lime',
+    'solar-eclipse',
+    'nebula-dream',
+    'frost-platinum',
     'cyberpunk-rgb',
     'emerald-matrix',
     'sunset-flare',
@@ -256,27 +442,34 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
     'default',
   ];
 
+  const ownerExclusiveAnims: OwnerNameAnimation[] = ['sovereign-float', 'royal-aurora', 'starlight-drift'];
+  const availableAnimations = Object.values(OWNER_ANIMATION_CONFIGS).filter(
+    (anim) => isOwner || !ownerExclusiveAnims.includes(anim.id)
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in overflow-y-auto">
-      {/* Unified scrollable modal matching PvP Setting Modal (continuous scroll) */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-lg animate-fade-in overflow-y-auto">
+      {/* Unified scrollable frosted-glass modal */}
       <div
-        className={`w-full max-w-[340px] sm:max-w-[370px] glass-card rounded-2xl sm:rounded-3xl p-4 sm:p-5 border shadow-2xl relative transition-all duration-300 bg-slate-900/95 backdrop-blur-xl my-auto max-h-[92vh] overflow-y-auto custom-scrollbar ${
-          isOwner
-            ? 'border-amber-500/40 shadow-amber-950/40'
+        className={`w-full max-w-[360px] sm:max-w-[410px] glass-modal rounded-2xl sm:rounded-3xl p-4 sm:p-5 border shadow-2xl relative transition-all duration-300 my-auto max-h-[92vh] overflow-y-auto custom-scrollbar ${
+          isGod
+            ? 'border-red-500/60 shadow-red-950/50'
+            : isOwner
+            ? 'border-amber-400/50 shadow-amber-950/40'
             : isVip
-            ? 'border-purple-500/40 shadow-purple-950/40'
-            : 'border-slate-700/60 shadow-slate-950/40'
+            ? 'border-purple-400/50 shadow-purple-950/40'
+            : 'border-white/20 shadow-slate-950/50'
         }`}
       >
         {/* Glow ambient decoration inside card */}
         <div
           className={`absolute top-0 right-0 w-32 h-32 rounded-full blur-2xl pointer-events-none -mr-12 -mt-12 ${
-            isOwner ? 'bg-amber-500/15' : 'bg-purple-500/20'
+            isGod ? 'bg-red-600/20' : isOwner ? 'bg-amber-500/15' : 'bg-purple-500/20'
           }`}
         />
         <div
           className={`absolute bottom-0 left-0 w-32 h-32 rounded-full blur-2xl pointer-events-none -ml-12 -mb-12 ${
-            isOwner ? 'bg-purple-500/15' : 'bg-cyan-500/15'
+            isGod ? 'bg-rose-600/15' : isOwner ? 'bg-purple-500/15' : 'bg-cyan-500/15'
           }`}
         />
 
@@ -294,7 +487,9 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
         <div className="flex justify-center mb-2 mt-0.5 relative z-10">
           <div
             className={`w-12 h-12 rounded-2xl p-1 shadow-lg flex items-center justify-center border ${
-              isOwner
+              isGod
+                ? 'bg-gradient-to-br from-red-500 via-rose-600 to-red-900 border-red-400/80 shadow-[0_0_24px_rgba(239,68,68,0.65)]'
+                : isOwner
                 ? 'bg-gradient-to-br from-amber-400 via-yellow-500 to-amber-600 border-amber-300/70 shadow-[0_0_20px_rgba(245,158,11,0.5)]'
                 : isVip
                 ? 'bg-gradient-to-br from-purple-500 via-indigo-600 to-amber-400 border-purple-400/50 shadow-[0_0_20px_rgba(168,85,247,0.4)]'
@@ -303,7 +498,9 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
           >
             <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center relative">
               <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent pointer-events-none rounded-[14px]" />
-              {isOwner ? (
+              {isGod ? (
+                <Flame className="w-6 h-6 text-red-400 fill-red-500/30 drop-shadow-[0_0_10px_rgba(239,68,68,0.95)] stroke-[2.2] animate-pulse relative z-10" />
+              ) : isOwner ? (
                 <Crown className="w-6 h-6 text-amber-300 fill-amber-400/25 drop-shadow-[0_0_8px_rgba(245,158,11,0.8)] stroke-[2.2] animate-pulse relative z-10" />
               ) : isVip ? (
                 <Star className="w-6 h-6 text-amber-300 fill-amber-300/40 drop-shadow-[0_0_8px_rgba(245,158,11,0.8)] stroke-[2.2] animate-pulse relative z-10" />
@@ -318,14 +515,21 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
         <div className="text-center space-y-0.5 mb-3 relative z-10">
           <div
             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wider mb-0.5 ${
-              isOwner
+              isGod
+                ? 'bg-red-500/15 border-red-500/50 text-red-300'
+                : isOwner
                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                 : isVip
                 ? 'bg-purple-500/15 border-purple-500/40 text-purple-300'
                 : 'bg-slate-800 border-slate-700 text-slate-300'
             }`}
           >
-            {isOwner ? (
+            {isGod ? (
+              <>
+                <Flame className="w-2.5 h-2.5 text-red-400 fill-red-500" />
+                <span>Fitur Khusus GOD</span>
+              </>
+            ) : isOwner ? (
               <>
                 <Crown className="w-2.5 h-2.5 text-amber-400" />
                 <span>Fitur Khusus Owner</span>
@@ -343,10 +547,12 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
             )}
           </div>
           <h2 className="text-lg sm:text-xl font-black text-white tracking-tight font-display">
-            {isOwner ? 'Pengaturan Gaya Owner' : isVip ? 'Warna Nama VIP' : 'Kustomisasi Nama Profil'}
+            {isGod ? 'Pengaturan Gaya GOD' : isOwner ? 'Pengaturan Gaya Owner' : isVip ? 'Warna Nama VIP' : 'Kustomisasi Nama Profil'}
           </h2>
           <p className="text-[10px] text-slate-300 leading-relaxed px-1">
-            {isOwner
+            {isGod
+              ? 'Kustomisasi nama tampilan, efek api crimson, & keistimewaan tier tertinggi GOD'
+              : isOwner
               ? 'Kustomisasi nama tampilan, warna emas, & lencana khusus akun Owner'
               : isVip
               ? 'Kustomisasi nama tampilan & warna neon VIP aktif di seluruh web'
@@ -356,21 +562,45 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
 
         {/* Live Preview Box */}
         <div
-          className={`mb-3 p-3 rounded-2xl border shadow-inner relative z-10 space-y-1.5 ${
-            isOwner
+          style={
+            isGod
+              ? {
+                  borderColor: `${getGodStyleConfig(godNameStyle).swatchPrimary}88`,
+                  boxShadow: `inset 0 0 24px ${getGodStyleConfig(godNameStyle).swatchPrimary}22`,
+                }
+              : undefined
+          }
+          className={`mb-3 p-3 rounded-2xl border shadow-inner relative z-10 space-y-1.5 overflow-hidden ${
+            isGod
+              ? 'bg-slate-950/90'
+              : isOwner
               ? 'bg-gradient-to-r from-amber-950/40 via-slate-950/90 to-purple-950/30 border-amber-500/30'
               : isVip
               ? 'bg-gradient-to-r from-purple-950/40 via-slate-950/90 to-indigo-950/30 border-purple-500/30'
               : 'bg-slate-950/90 border-slate-800'
           }`}
         >
-          <div className="flex items-center justify-between text-[10px] text-slate-400">
+          {isGod && (
+            <GodInteractiveBackdrop
+              key={godNameStyle}
+              godStyle={godNameStyle}
+              compact
+              className="rounded-2xl opacity-90"
+            />
+          )}
+          <div className="flex items-center justify-between text-[10px] text-slate-400 relative z-10">
             <span
               className={`flex items-center gap-1 font-bold uppercase tracking-wider ${
-                isOwner ? 'text-amber-400' : isVip ? 'text-purple-300' : 'text-slate-300'
+                isGod
+                  ? getGodStyleConfig(godNameStyle).accentTextClass
+                  : isOwner
+                  ? 'text-amber-400'
+                  : isVip
+                  ? 'text-purple-300'
+                  : 'text-slate-300'
               }`}
             >
-              <Sparkles className="w-3 h-3" /> Pratinjau Nama
+              <Sparkles className="w-3 h-3" /> {isGod ? 'Pratinjau GOD & Efek Tema Aktif' : 'Pratinjau Nama'}
             </span>
             <button
               type="button"
@@ -382,20 +612,24 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
             </button>
           </div>
 
-          <div className="p-2.5 rounded-xl bg-slate-950/90 border border-white/10 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <UserAvatar avatar={currentUser.avatar} size="sm" />
+          <div className="p-2.5 rounded-xl glass-tile flex items-center justify-between gap-2.5 overflow-visible relative z-10">
+            <div className="flex items-center gap-2.5 min-w-0 overflow-visible">
+              <UserAvatar avatar={currentUser.avatar} size="sm" isGod={isGod} godStyle={godBorderStyle} />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <OwnerNameText
                     name={displayName || currentUser.username}
+                    isGod={isGod}
                     isOwner={isOwner}
                     isVip={isVip}
                     effect={selectedEffect}
                     animation={selectedAnimation}
+                    godStyle={godNameStyle}
                     className="text-sm sm:text-base font-black"
                   />
-                  {isOwner ? (
+                  {isGod ? (
+                    <GodBadge size="sm" godStyle={godTitleStyle} displayRole={godDisplayRole} badgeId={selectedBadgeId} />
+                  ) : isOwner ? (
                     <OwnerBadge
                       isOwner={true}
                       badgeId={selectedBadgeId}
@@ -422,7 +656,7 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
           </div>
         </div>
 
-        {/* Tab Selection (For Owner: Colors vs Custom Badges) */}
+        {/* Tab Selection (For Owner: Colors vs Custom Badges; For GOD: Colors vs VIP Admin) */}
         {isOwner && (
           <div className="flex bg-slate-950/80 p-1 rounded-xl mb-3 border border-slate-800 relative z-10">
             <button
@@ -430,11 +664,13 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
               onClick={() => setActiveTab('name_effects')}
               className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'name_effects'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40 shadow-sm'
+                  ? isGod
+                    ? 'bg-red-500/20 text-red-300 border border-red-400/40 shadow-sm'
+                    : 'bg-amber-500/20 text-amber-300 border border-amber-400/40 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Palette className="w-3.5 h-3.5 text-amber-400" />
+              <Palette className={`w-3.5 h-3.5 ${isGod ? 'text-red-400' : 'text-amber-400'}`} />
               <span>Warna & Efek</span>
             </button>
 
@@ -443,12 +679,23 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
               onClick={() => setActiveTab('badges')}
               className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'badges'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40 shadow-sm'
+                  ? isGod
+                    ? 'bg-red-500/20 text-red-300 border border-red-400/40 shadow-sm'
+                    : 'bg-amber-500/20 text-amber-300 border border-amber-400/40 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Crown className="w-3.5 h-3.5 text-amber-400" />
-              <span>Badge & Foto</span>
+              {isGod ? (
+                <>
+                  <KeyRound className="w-3.5 h-3.5 text-red-400" />
+                  <span>VIP & Sandi Web</span>
+                </>
+              ) : (
+                <>
+                  <Crown className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Badge & Foto</span>
+                </>
+              )}
             </button>
           </div>
         )}
@@ -471,6 +718,286 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
 
         {/* Settings Body - Continuous Scrolling with Entire Modal */}
         <div className="space-y-3.5 relative z-10">
+          {/* Foto Profil Khusus GOD (Hanya muncul & bisa digunakan oleh akun GOD) */}
+          {isGod && (activeTab === 'name_effects') && (
+            <div className="p-3 rounded-2xl bg-gradient-to-r from-[#280308] via-slate-950/90 to-[#38060e] border border-red-500/45 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-red-300 flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5 text-red-400" />
+                  <span>Foto Profil Khusus GOD</span>
+                </label>
+                <span className="text-[9px] px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 font-bold">
+                  GOD ONLY
+                </span>
+              </div>
+
+              {godAvatarFeedback && (
+                <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{godAvatarFeedback}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <GodFireAvatarFrame size="md" godStyle={godBorderStyle} className="w-11 h-11">
+                    <UserAvatar avatar={currentUser.avatar} size="md" showBadge={false} />
+                  </GodFireAvatarFrame>
+                  <p className="text-[10px] text-slate-300 leading-snug">
+                    Pasang foto kustom PNG/JPG/WebP/GIF/SVG sebagai avatar profil GOD di seluruh web (otomatis dikompresi, maks 15MB).
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    ref={godAvatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleGodAvatarUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => godAvatarInputRef.current?.click()}
+                    disabled={isUploadingGodAvatar}
+                    className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50"
+                  >
+                    <Camera className="w-3 h-3" />
+                    <span>{isUploadingGodAvatar ? 'Mengunggah...' : isImageAvatar(currentUser.avatar) ? 'Ganti Foto' : 'Upload Foto'}</span>
+                  </button>
+
+                  {isImageAvatar(currentUser.avatar) && (
+                    <button
+                      type="button"
+                      onClick={handleResetGodAvatar}
+                      disabled={isUploadingGodAvatar}
+                      title="Kembalikan ke simbol bawaan"
+                      className="p-1.5 rounded-xl bg-slate-800 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-slate-300 hover:text-rose-200 cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Koleksi Tema, Warna & Efek Unik GOD (Border Naga + Title GOD + Nama GOD + Tema Halaman Otomatis Selaras) */}
+          {isGod && activeTab === 'name_effects' && (
+            <div className="p-3 rounded-2xl bg-slate-950/85 border border-white/15 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-[11px] font-black uppercase tracking-wider text-white">
+                    Koleksi Warna & Efek GOD
+                  </span>
+                </div>
+                <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/35 font-bold">
+                  Auto-Sync Web
+                </span>
+              </div>
+
+              <p className="text-[10px] text-slate-300 leading-relaxed">
+                Setiap warna memiliki <strong className="text-white">efek visual unik</strong> (Merah = Api, Biru = Hujan & Petir, Cyan = Salju, Pink = Sakura, Ungu = Meteor, Hijau = Kunang-kunang, Emas = Bintang). Tema halaman otomatis selaras!
+              </p>
+
+              {/* GOD Switchable Title Role (GOD / OWNER / VIP) */}
+              <div className="p-2.5 rounded-xl bg-black/35 border border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                    <Crown className="w-3 h-3 text-amber-400" />
+                    Ganti Tampilan Title (Khusus GOD)
+                  </span>
+                  <span className="text-[9px] text-emerald-300 font-semibold">Hak GOD tetap aktif</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'god', label: 'Title GOD', desc: 'Tanduk Naga', activeCls: 'bg-red-950/80 border-red-400 text-red-200 shadow-[0_0_12px_rgba(239,68,68,0.35)]' },
+                      { id: 'owner', label: 'Title OWNER', desc: 'Mahkota Emas', activeCls: 'bg-amber-950/80 border-amber-400 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]' },
+                      { id: 'vip', label: 'Title VIP', desc: 'Bintang VIP', activeCls: 'bg-purple-950/80 border-purple-400 text-purple-200 shadow-[0_0_12px_rgba(168,85,247,0.35)]' },
+                    ] as const
+                  ).map((roleOpt) => {
+                    const active = godDisplayRole === roleOpt.id;
+                    return (
+                      <button
+                        key={roleOpt.id}
+                        type="button"
+                        onClick={() => setGodDisplayRole(roleOpt.id)}
+                        className={`p-2 rounded-xl border text-center cursor-pointer transition-all ${
+                          active
+                            ? roleOpt.activeCls
+                            : 'bg-slate-900/75 border-slate-800 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="text-[11px] font-black">{roleOpt.label}</div>
+                        <div className="text-[9px] opacity-80">{roleOpt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 1-Click Preset Sync Grid */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  1-Klik Sinkron Semua (Border + Title + Nama + Halaman)
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {GOD_STYLE_IDS.map((styleId) => {
+                    const cfg = GOD_STYLE_CONFIGS[styleId];
+                    const isAllActive =
+                      godBorderStyle === styleId &&
+                      godTitleStyle === styleId &&
+                      godNameStyle === styleId;
+                    return (
+                      <button
+                        key={styleId}
+                        type="button"
+                        onClick={() => handleApplyAllGodStyle(styleId)}
+                        className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                          isAllActive
+                            ? 'bg-white/12 border-white/60 shadow-md scale-[1.01]'
+                            : 'bg-slate-900/70 border-slate-800 hover:border-slate-600'
+                        }`}
+                      >
+                        <span
+                          className="w-6 h-6 rounded-lg shrink-0 border border-white/30 shadow-inner"
+                          style={{
+                            background: cfg.previewGradient,
+                            boxShadow: `0 0 10px ${cfg.swatchPrimary}99`,
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-black text-white truncate flex items-center gap-1">
+                            <span>{cfg.shortLabel}</span>
+                            {isAllActive && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                          </div>
+                          <div className="text-[9px] text-slate-400 truncate">{cfg.effectLabel}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Mix & Match Individual Selectors */}
+              <div className="space-y-2 pt-2 border-t border-white/10">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Atau Mix & Match Warna Terpisah
+                </div>
+
+                {/* Border Naga */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-bold text-slate-200">Border Naga & Aura Glow</span>
+                    <span className={`font-semibold ${getGodStyleConfig(godBorderStyle).accentTextClass}`}>
+                      {getGodStyleConfig(godBorderStyle).effectLabel}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {GOD_STYLE_IDS.map((styleId) => {
+                      const cfg = GOD_STYLE_CONFIGS[styleId];
+                      const active = godBorderStyle === styleId;
+                      return (
+                        <button
+                          key={`border-${styleId}`}
+                          type="button"
+                          onClick={() => setGodBorderStyle(styleId)}
+                          title={`${cfg.shortLabel} — ${cfg.effectLabel}`}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                            active
+                              ? 'bg-white/15 border-white text-white shadow-sm'
+                              : 'bg-slate-900/75 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: cfg.swatchPrimary, boxShadow: `0 0 6px ${cfg.swatchPrimary}` }}
+                          />
+                          <span>{cfg.shortLabel.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Title GOD */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-bold text-slate-200">Title Badge GOD</span>
+                    <span className={`font-semibold ${getGodStyleConfig(godTitleStyle).accentTextClass}`}>
+                      {getGodStyleConfig(godTitleStyle).shortLabel}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {GOD_STYLE_IDS.map((styleId) => {
+                      const cfg = GOD_STYLE_CONFIGS[styleId];
+                      const active = godTitleStyle === styleId;
+                      return (
+                        <button
+                          key={`title-${styleId}`}
+                          type="button"
+                          onClick={() => setGodTitleStyle(styleId)}
+                          title={`${cfg.shortLabel} — ${cfg.effectLabel}`}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                            active
+                              ? 'bg-white/15 border-white text-white shadow-sm'
+                              : 'bg-slate-900/75 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: cfg.swatchPrimary, boxShadow: `0 0 6px ${cfg.swatchPrimary}` }}
+                          />
+                          <span>{cfg.shortLabel.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Nama GOD */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-bold text-slate-200">Nama GOD & Tema Halaman</span>
+                    <span className={`font-semibold ${getGodStyleConfig(godNameStyle).accentTextClass}`}>
+                      {getGodStyleConfig(godNameStyle).name}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {GOD_STYLE_IDS.map((styleId) => {
+                      const cfg = GOD_STYLE_CONFIGS[styleId];
+                      const active = godNameStyle === styleId;
+                      return (
+                        <button
+                          key={`name-${styleId}`}
+                          type="button"
+                          onClick={() => {
+                            setGodNameStyle(styleId);
+                            setSelectedEffect(cfg.linkedNameEffect);
+                          }}
+                          title={`${cfg.shortLabel} — ${cfg.effectLabel}`}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                            active
+                              ? 'bg-white/15 border-white text-white shadow-sm'
+                              : 'bg-slate-900/75 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: cfg.swatchPrimary, boxShadow: `0 0 6px ${cfg.swatchPrimary}` }}
+                          />
+                          <span>{cfg.shortLabel.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Field: Display Name (Available for ALL users: Akun Biasa, VIP, & Owner) */}
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-300">
@@ -536,7 +1063,7 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className={`text-xs font-black ${cfg.gradientClass}`}>
+                                <span className={`text-xs font-black ${effId === 'crimson-inferno' ? 'font-god-infernal tracking-wide' : ownerExclusiveEffects.includes(effId) ? 'font-owner-sovereign tracking-wide' : ''} ${cfg.gradientClass}`}>
                                   {cfg.name}
                                 </span>
                                 {isSelected && (
@@ -578,7 +1105,7 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1">
                         <Wand2 className={`w-3 h-3 ${isOwner ? 'text-amber-400' : 'text-purple-400'}`} />
-                        Koleksi Efek Animasi Visual ({Object.keys(OWNER_ANIMATION_CONFIGS).length})
+                        Koleksi Efek Animasi Visual ({availableAnimations.length})
                       </label>
                       <span className="text-[10px] text-slate-400 font-mono">
                         {OWNER_ANIMATION_CONFIGS[selectedAnimation]?.name || 'Tanpa Animasi'}
@@ -586,7 +1113,7 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-56 overflow-y-auto pr-0.5 custom-scrollbar">
-                      {Object.values(OWNER_ANIMATION_CONFIGS).map((anim) => {
+                      {availableAnimations.map((anim) => {
                         const isSelected = selectedAnimation === anim.id;
                         return (
                           <button
@@ -644,7 +1171,7 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-300">
-                        Akun Anda telah berstatus VIP. Semua 13 warna neon nama, animasi teks, 4 Tema Eksklusif Sovereign & Royal Edition, serta lencana bintang VIP aktif!
+                        Akun Anda telah berstatus VIP. Seluruh {availableEffects.length} gaya warna nama, {availableAnimations.length} efek animasi teks, 6 Tema Eksklusif Sovereign & Royal Glass, serta lencana VIP aktif!
                       </p>
                     </div>
                   )}
@@ -653,7 +1180,7 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                 /* JIKA NON-VIP: Tampilkan Kunci VIP & Form Password VIP */
                 <div className="space-y-3 pt-1">
                   {/* VIP Locked Banner & Password Box */}
-                  <div className="p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-purple-950/80 via-indigo-950/80 to-slate-950 border border-purple-500/50 shadow-lg space-y-3">
+                  <div className="p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-purple-950/70 via-indigo-950/70 to-slate-950/80 backdrop-blur-xl border border-purple-400/45 shadow-lg space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
@@ -665,7 +1192,7 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                             <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0 inline-block" />
                           </span>
                           <span className="text-[10px] text-purple-200/80 block truncate">
-                            Buka 13 Pilihan Warna Neon & 4 Tema Owner
+                            Buka {availableEffects.length} Warna Neon Glass & 6 Tema Sovereign
                           </span>
                         </div>
                       </div>
@@ -745,8 +1272,10 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
               )}
             </>
           ) : (
-            /* TAB 2: LENCANA & FOTO OWNER (Eksklusif Akun Owner) */
+            /* TAB 2: LENCANA & FOTO OWNER (Untuk Owner; GOD fokus ke Pengaturan VIP) */
             <>
+              {!isGod && (
+              <>
               {/* Preset Badges Grid */}
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
@@ -864,8 +1393,10 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                   </div>
                 </div>
               )}
+              </>
+              )}
 
-              {/* Kelola Password VIP untuk Pengguna (Eksklusif Owner) */}
+              {/* Kelola Password VIP untuk Pengguna (Eksklusif Owner & GOD) */}
               <div className="pt-3 border-t border-slate-800/80 space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
@@ -906,6 +1437,82 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                   </button>
                 </form>
               </div>
+
+              {/* Kelola Password Web Langsung (Eksklusif GOD) */}
+              {isGod && (
+                <div className="pt-3 border-t border-red-900/50 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-red-300 flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-red-400" />
+                      Ganti Password Web (Khusus GOD)
+                    </label>
+                    <span className="text-[9px] px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 font-bold">
+                      GOD ONLY
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-300">
+                    Ubah kata sandi masuk web, aktif/nonaktifkan kunci proteksi, serta atur petunjuk kapan saja secara langsung.
+                  </p>
+
+                  {webPassFeedback && (
+                    <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{webPassFeedback}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleUpdateWebPassword} className="space-y-2 p-2.5 rounded-xl bg-slate-950/80 border border-red-500/30">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-200">Proteksi Kunci Web</span>
+                      <button
+                        type="button"
+                        onClick={() => setWebIsProtected((prev) => !prev)}
+                        className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                          webIsProtected
+                            ? 'bg-red-500/20 border-red-400/50 text-red-300'
+                            : 'bg-slate-800 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        {webIsProtected ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                    </div>
+
+                    <div className="relative">
+                      <input
+                        type={showWebPass ? 'text' : 'password'}
+                        value={webPasswordInput}
+                        onChange={(e) => setWebPasswordInput(e.target.value)}
+                        placeholder="Password akses web baru..."
+                        className="w-full px-3 py-1.5 pr-9 rounded-xl bg-slate-900 border border-red-500/40 text-white text-xs font-mono placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-red-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowWebPass((prev) => !prev)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                        title={showWebPass ? 'Sembunyikan' : 'Tampilkan'}
+                      >
+                        {showWebPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={webHintInput}
+                      onChange={(e) => setWebHintInput(e.target.value)}
+                      placeholder="Petunjuk password (opsional)..."
+                      className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-red-400"
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={isUpdatingWebPass}
+                      className="w-full py-1.5 px-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 text-white font-bold text-xs cursor-pointer disabled:opacity-50 transition-all"
+                    >
+                      {isUpdatingWebPass ? 'Menyimpan...' : 'Simpan Password Web'}
+                    </button>
+                  </form>
+                </div>
+              )}
             </>
           )}
 
@@ -925,7 +1532,9 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                 onClick={handleSave}
                 disabled={isSaving}
                 className={`px-4 py-2 rounded-xl text-xs font-black shadow-lg flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50 ${
-                  isOwner
+                  isGod
+                    ? 'bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:brightness-110 text-white shadow-[0_0_18px_rgba(239,68,68,0.5)]'
+                    : isOwner
                     ? 'bg-gradient-to-r from-amber-400 via-yellow-500 to-amber-600 hover:brightness-110 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.35)]'
                     : isVip
                     ? 'bg-gradient-to-r from-purple-500 via-indigo-600 to-cyan-500 hover:brightness-110 text-white shadow-[0_0_15px_rgba(168,85,247,0.35)]'
@@ -944,14 +1553,16 @@ export const OwnerCustomizationModal: React.FC<OwnerCustomizationModalProps> = (
                   </>
                 ) : (
                   <>
-                    {isOwner ? (
+                    {isGod ? (
+                      <Flame className="w-3.5 h-3.5 fill-current opacity-85" />
+                    ) : isOwner ? (
                       <Crown className="w-3.5 h-3.5 fill-current opacity-70" />
                     ) : isVip ? (
                       <Star className="w-3.5 h-3.5 fill-current text-amber-300" />
                     ) : (
                       <Check className="w-3.5 h-3.5" />
                     )}
-                    <span>{isOwner ? 'Simpan Gaya Owner' : isVip ? 'Simpan Warna VIP' : 'Simpan Nama Profil'}</span>
+                    <span>{isGod ? 'Simpan Gaya GOD' : isOwner ? 'Simpan Gaya Owner' : isVip ? 'Simpan Warna VIP' : 'Simpan Nama Profil'}</span>
                   </>
                 )}
               </button>

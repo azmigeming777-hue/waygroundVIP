@@ -5,6 +5,7 @@ const HISTORY_KEY = 'wayground_saved_quizzes_v1';
 
 export const DEFAULT_SETTINGS: QuizSettings = {
   themeId: 'cyber-purple',
+  noTimer: false,
   readQuestionTimer: 3,
   questionTimer: 5,
   answerTimer: 3,
@@ -25,9 +26,10 @@ export function loadStoredSettings(): QuizSettings {
         ...DEFAULT_SETTINGS,
         ...parsed,
         themeId: parsed.themeId || 'cyber-purple',
-        readQuestionTimer: Number(parsed.readQuestionTimer) || 3,
-        questionTimer: Number(parsed.questionTimer) || 5,
-        answerTimer: Number(parsed.answerTimer) || 3,
+        noTimer: Boolean(parsed.noTimer),
+        readQuestionTimer: Number.isFinite(Number(parsed.readQuestionTimer)) ? Number(parsed.readQuestionTimer) : 3,
+        questionTimer: Number.isFinite(Number(parsed.questionTimer)) ? Number(parsed.questionTimer) : 5,
+        answerTimer: Number.isFinite(Number(parsed.answerTimer)) ? Number(parsed.answerTimer) : 3,
         shuffleQuestions: parsed.shuffleQuestions !== undefined ? Boolean(parsed.shuffleQuestions) : true,
         shuffleOptions: parsed.shuffleOptions !== undefined ? Boolean(parsed.shuffleOptions) : true,
       };
@@ -41,9 +43,10 @@ export function loadStoredSettings(): QuizSettings {
         const migrated: QuizSettings = {
           ...DEFAULT_SETTINGS,
           themeId: oldParsed.themeId || 'cyber-purple',
-          readQuestionTimer: Number(oldParsed.readQuestionTimer) || 3,
-          questionTimer: Number(oldParsed.questionTimer) || 5,
-          answerTimer: Number(oldParsed.answerTimer) || 3,
+          noTimer: Boolean(oldParsed.noTimer),
+          readQuestionTimer: Number.isFinite(Number(oldParsed.readQuestionTimer)) ? Number(oldParsed.readQuestionTimer) : 3,
+          questionTimer: Number.isFinite(Number(oldParsed.questionTimer)) ? Number(oldParsed.questionTimer) : 5,
+          answerTimer: Number.isFinite(Number(oldParsed.answerTimer)) ? Number(oldParsed.answerTimer) : 3,
           soundEnabled: oldParsed.soundEnabled !== undefined ? Boolean(oldParsed.soundEnabled) : true,
           shuffleQuestions: true,
           shuffleOptions: true,
