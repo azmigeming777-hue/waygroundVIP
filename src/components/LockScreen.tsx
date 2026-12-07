@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Lock,
   Unlock,
@@ -11,6 +11,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { verifyPassword, loginUser, getPasswordHint } from '../utils/security';
+import { fetchSecurityStatus, verifyWebPasswordServer } from '../utils/api';
 import { ThemeId } from '../types';
 import { ThemePreset, getThemePreset } from '../utils/themes';
 
@@ -31,10 +32,23 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   const [isVerifying, setIsVerifying] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
   const [isSuccessUnlocked, setIsSuccessUnlocked] = useState(false);
+  const [liveHint, setLiveHint] = useState<string>(() => getPasswordHint());
 
   // Apply active theme color and typography style here: dynamic theme properties
   const currentTheme = theme || getThemePreset(themeId);
-  const hintText = getPasswordHint();
+  const hintText = liveHint;
+
+  useEffect(() => {
+    fetchSecurityStatus().then((res) => {
+      if (res.success) {
+        setLiveHint(res.hint || '');
+        if (!res.isProtected) {
+          loginUser();
+          onUnlockSuccess();
+        }
+      }
+    });
+  }, [onUnlockSuccess]);
 
   // Apply active theme color and typography style here: dynamic CSS variables for theme consistency
   const themeCssVariables = {
@@ -46,7 +60,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
     '--theme-glow': currentTheme.neonGlow,
   } as React.CSSProperties;
 
-  const handleUnlock = (e?: React.FormEvent) => {
+  const handleUnlock = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!password.trim()) {
       setErrorMsg('Silakan masukkan kata sandi terlebih dahulu.');
@@ -57,20 +71,33 @@ export const LockScreen: React.FC<LockScreenProps> = ({
     setErrorMsg(null);
     setIsVerifying(true);
 
-    setTimeout(() => {
+    try {
+      const serverRes = await verifyWebPasswordServer(password.trim());
+      if (serverRes.success) {
+        setIsSuccessUnlocked(true);
+        loginUser();
+        setTimeout(() => {
+          onUnlockSuccess();
+        }, 450);
+      } else {
+        setIsVerifying(false);
+        setErrorMsg(serverRes.message || 'Kata sandi salah. Silakan hubungi GOD / pengelola kuis untuk mendapatkan akses.');
+        triggerShake();
+      }
+    } catch {
       const isValid = verifyPassword(password.trim());
       if (isValid) {
         setIsSuccessUnlocked(true);
         loginUser();
         setTimeout(() => {
           onUnlockSuccess();
-        }, 500);
+        }, 450);
       } else {
         setIsVerifying(false);
         setErrorMsg('Kata sandi salah. Silakan hubungi pembuat/pengelola kuis untuk mendapatkan akses.');
         triggerShake();
       }
-    }, 250);
+    }
   };
 
   const triggerShake = () => {

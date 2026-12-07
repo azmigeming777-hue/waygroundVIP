@@ -82,30 +82,275 @@
   box-shadow: 0 0 25px -5px rgba(6, 182, 212, 0.45), 0 0 10px -3px rgba(14, 165, 233, 0.3);
 }
 
-/* Theme Dynamic Glassmorphism */
+/* ===================================================================== */
+/* TRUE LIQUID GLASS OPTICAL SURFACE SYSTEM (iOS / visionOS Aesthetic)   */
+/* ===================================================================== */
 .glass-panel {
-  background: var(--theme-panel-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--theme-border);
-  box-shadow: var(--theme-glow);
-  transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease;
+  position: relative;
+  background:
+    radial-gradient(120% 85% at 15% 0%, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.06) 36%, rgba(255, 255, 255, 0.01) 70%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.09) 100%),
+    color-mix(in srgb, var(--theme-accent) 13%, rgba(10, 15, 32, 0.42));
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-top-color: rgba(255, 255, 255, 0.56);
+  border-left-color: rgba(255, 255, 255, 0.36);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    0 16px 40px -12px rgba(0, 0, 0, 0.52),
+    var(--theme-glow);
+  contain: layout style;
+  transition: background 0.3s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-panel::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.18) 26%,
+    rgba(255, 255, 255, 0.03) 54%,
+    rgba(255, 255, 255, 0.18) 80%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .glass-card {
-  background: var(--theme-card-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--theme-border);
-  box-shadow: var(--theme-glow);
-  transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease;
+  position: relative;
+  background:
+    radial-gradient(115% 80% at 18% 0%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 35%, rgba(255, 255, 255, 0.01) 68%),
+    linear-gradient(142deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 44%, rgba(255, 255, 255, 0.02) 72%, rgba(255, 255, 255, 0.11) 100%),
+    color-mix(in srgb, var(--theme-accent) 14%, rgba(8, 13, 30, 0.44));
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-top-color: rgba(255, 255, 255, 0.6);
+  border-left-color: rgba(255, 255, 255, 0.38);
+  border-bottom-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.5),
+    0 20px 48px -14px rgba(0, 0, 0, 0.58),
+    var(--theme-glow);
+  contain: layout style;
+  transition: background 0.3s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 22%, transparent 45%, rgba(255, 255, 255, 0.06) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.glass-card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(255, 255, 255, 0.22) 24%,
+    rgba(255, 255, 255, 0.04) 52%,
+    rgba(255, 255, 255, 0.22) 80%,
+    rgba(255, 255, 255, 0.56) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.glass-modal {
+  position: relative;
+  background:
+    radial-gradient(110% 70% at 20% 0%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 38%, transparent 70%),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 40%, rgba(10, 14, 30, 0.42) 100%),
+    color-mix(in srgb, var(--theme-accent) 14%, rgba(7, 11, 26, 0.68));
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-top-color: rgba(255, 255, 255, 0.58);
+  border-left-color: rgba(255, 255, 255, 0.38);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.48),
+    0 28px 70px -16px rgba(0, 0, 0, 0.76),
+    var(--theme-glow);
+}
+
+.glass-modal::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.18) 28%,
+    rgba(255, 255, 255, 0.04) 55%,
+    rgba(255, 255, 255, 0.2) 82%,
+    rgba(255, 255, 255, 0.48) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.glass-tile {
+  position: relative;
+  background:
+    radial-gradient(120% 90% at 15% 0%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 42%, rgba(255, 255, 255, 0.015) 100%),
+    rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(255, 255, 255, 0.46);
+  border-left-color: rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.36),
+    0 8px 20px -8px rgba(0, 0, 0, 0.38);
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-tile:hover {
+  background:
+    radial-gradient(120% 90% at 15% 0%, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.09) 45%, rgba(255, 255, 255, 0.03) 100%),
+    rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.42);
+  border-top-color: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.58),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.16),
+    0 16px 34px -8px rgba(0, 0, 0, 0.46);
+}
+
+.glass-header {
+  position: relative;
+  background:
+    radial-gradient(90% 140% at 25% 0%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 50%, transparent 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.035) 100%),
+    color-mix(in srgb, var(--theme-accent) 13%, rgba(8, 13, 28, 0.52));
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(255, 255, 255, 0.5);
+  border-bottom-color: rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.44),
+    0 12px 32px -12px rgba(0, 0, 0, 0.52);
+}
+
+.glass-input {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.04) 100%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-top-color: rgba(255, 255, 255, 0.42);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16);
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.glass-input:focus {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.06) 100%);
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.18),
+    0 0 0 3px rgba(255, 255, 255, 0.12);
+}
+
+.liquid-btn {
+  position: relative;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 48%, rgba(255, 255, 255, 0.03) 100%);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-top-color: rgba(255, 255, 255, 0.56);
+  border-left-color: rgba(255, 255, 255, 0.36);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    0 6px 16px -6px rgba(0, 0, 0, 0.36);
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background 0.18s ease, border-color 0.18s ease;
+}
+
+.liquid-btn:hover {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.11) 50%, rgba(255, 255, 255, 0.05) 100%);
+  border-top-color: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.6),
+    0 10px 22px -6px rgba(0, 0, 0, 0.42);
+}
+
+.liquid-btn:active {
+  transform: scale(0.96);
 }
 
 .glass-emerald-card {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.9) 0%, rgba(4, 120, 87, 0.95) 50%, rgba(16, 185, 129, 0.85) 100%);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(110, 231, 183, 0.3);
+  position: relative;
+  background:
+    radial-gradient(120% 90% at 18% 0%, rgba(255, 255, 255, 0.24) 0%, rgba(16, 185, 129, 0.36) 48%, rgba(6, 78, 59, 0.52) 100%);
+  backdrop-filter: blur(12px) saturate(145%);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  border: 1px solid rgba(110, 231, 183, 0.5);
+  border-top-color: rgba(255, 255, 255, 0.65);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.48),
+    0 18px 40px -12px rgba(0, 0, 0, 0.5);
+}
+
+/* Liquid Crystal Caustic Mesh Pattern for Backdrop Depth */
+.glass-backdrop-grid {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+    linear-gradient(130deg, rgba(255, 255, 255, 0.06) 0%, transparent 42%, rgba(255, 255, 255, 0.05) 75%, transparent 100%);
+  background-size: 36px 36px, 100% 100%;
+}
+
+@keyframes orbFloatSlow {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(26px, -22px, 0) scale(1.06);
+  }
+}
+
+.animate-orb-float {
+  animation: orbFloatSlow 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-orb-float-delayed {
+  animation: orbFloatSlow 20s ease-in-out 2.5s infinite reverse;
+  will-change: transform;
 }
 
 @keyframes fadeInUp {
@@ -199,7 +444,7 @@
   }
   25% {
     opacity: 1;
-    filter: brightness(1.2) drop-shadow(0 0 5px rgba(249, 115, 22, 0.7));
+    filter: brightness(1.18) drop-shadow(0 0 5px var(--owner-glow-color, rgba(249, 115, 22, 0.7)));
     transform: translateY(-0.5px);
   }
   50% {
@@ -209,7 +454,7 @@
   }
   75% {
     opacity: 1;
-    filter: brightness(1.25) drop-shadow(0 0 7px rgba(239, 68, 68, 0.8));
+    filter: brightness(1.22) drop-shadow(0 0 7px var(--owner-glow-color, rgba(239, 68, 68, 0.8)));
     transform: translateY(-0.5px);
   }
 }
@@ -403,6 +648,582 @@
   will-change: filter;
 }
 
+@keyframes ownerLiquidGlass {
+  0% {
+    background-position: 0% 50%;
+    filter: brightness(1) drop-shadow(0 0 4px rgba(255, 255, 255, 0.35));
+  }
+  50% {
+    background-position: 100% 50%;
+    filter: brightness(1.32) drop-shadow(0 0 10px rgba(186, 230, 253, 0.78));
+  }
+  100% {
+    background-position: 0% 50%;
+    filter: brightness(1) drop-shadow(0 0 4px rgba(255, 255, 255, 0.35));
+  }
+}
+
+.animate-owner-liquid-glass {
+  background-size: 240% 240% !important;
+  animation: ownerLiquidGlass 3.1s ease-in-out infinite !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  will-change: filter, background-position;
+}
+
+@keyframes ownerCyberScan {
+  0%, 100% {
+    filter: brightness(1) drop-shadow(0 0 3px var(--owner-glow-color, rgba(34, 211, 238, 0.6)));
+    transform: translateX(0px);
+  }
+  42% {
+    filter: brightness(1.38) contrast(125%) drop-shadow(0 0 9px var(--owner-glow-color, rgba(34, 211, 238, 0.95)));
+    transform: translateX(0.6px);
+  }
+  45% {
+    filter: brightness(0.95);
+    transform: translateX(-0.6px);
+  }
+  52% {
+    filter: brightness(1.25) drop-shadow(0 0 7px rgba(232, 121, 249, 0.85));
+    transform: translateX(0px);
+  }
+}
+
+.animate-owner-cyber-scan {
+  animation: ownerCyberScan 2.5s ease-in-out infinite !important;
+  will-change: filter, transform;
+}
+
+@keyframes ownerMeteorGlow {
+  0%, 100% {
+    filter: brightness(1) drop-shadow(-2px 0 4px var(--owner-glow-color, rgba(251, 191, 36, 0.55)));
+    transform: translateY(0px);
+  }
+  50% {
+    filter: brightness(1.36) drop-shadow(3px -1px 12px var(--owner-glow-color, rgba(251, 191, 36, 0.95)));
+    transform: translateY(-1.5px);
+  }
+}
+
+.animate-owner-meteor-glow {
+  animation: ownerMeteorGlow 2.3s cubic-bezier(0.22, 1, 0.36, 1) infinite !important;
+  will-change: filter, transform;
+}
+
+@keyframes ownerWaveGlide {
+  0%, 100% {
+    background-position: 0% 50%;
+    transform: translateY(0px) skewX(0deg);
+  }
+  33% {
+    background-position: 60% 50%;
+    transform: translateY(-1.5px) skewX(-2deg);
+  }
+  66% {
+    background-position: 100% 50%;
+    transform: translateY(1px) skewX(2deg);
+  }
+}
+
+.animate-owner-wave-glide {
+  background-size: 220% 220% !important;
+  animation: ownerWaveGlide 3.4s ease-in-out infinite !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  will-change: transform, background-position;
+}
+
+@keyframes ownerFrostShimmer {
+  0%, 100% {
+    filter: brightness(1.02) drop-shadow(0 0 4px rgba(125, 211, 252, 0.65));
+  }
+  50% {
+    filter: brightness(1.38) drop-shadow(0 0 11px rgba(224, 242, 254, 0.95));
+  }
+}
+
+.animate-owner-frost-shimmer {
+  background-size: 200% 200% !important;
+  animation: ownerFrostShimmer 2.8s ease-in-out infinite !important;
+  will-change: filter;
+}
+
+@keyframes ownerSolarFlarePulse {
+  0%, 100% {
+    filter: brightness(1) drop-shadow(0 0 4px var(--owner-glow-color, rgba(251, 146, 60, 0.6)));
+    transform: scale(1);
+  }
+  50% {
+    filter: brightness(1.28) drop-shadow(0 0 11px var(--owner-glow-color, rgba(244, 63, 94, 0.88)));
+    transform: scale(1.03);
+  }
+}
+
+.animate-owner-solar-flare-pulse {
+  animation: ownerSolarFlarePulse 2.1s ease-in-out infinite !important;
+  transform-origin: center center;
+  will-change: filter, transform;
+}
+
+/* GOD Tier Exclusive Crimson Fire, Epic Font & Devil Horn Glow Animations */
+.font-god-infernal {
+  font-family: 'New Rocker', 'Cinzel Decorative', serif;
+  letter-spacing: 0.05em;
+}
+
+@keyframes godFireAura {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.55), 0 0 20px rgba(185, 28, 28, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(248, 113, 113, 0.85), 0 0 26px rgba(220, 38, 38, 0.55);
+  }
+}
+
+.animate-god-fire {
+  animation: godFireAura 1.9s ease-in-out infinite;
+  will-change: box-shadow;
+}
+
+@keyframes godFloatLevitate {
+  0%, 100% {
+    transform: translateY(1px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-god-float {
+  animation: godFloatLevitate 2.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes godFlameTongue {
+  0%, 100% {
+    transform: translateY(0px) scaleY(0.92) scaleX(1) skewX(-2deg);
+    opacity: 0.88;
+  }
+  35% {
+    transform: translateY(-3px) scaleY(1.26) scaleX(0.9) skewX(2deg);
+    opacity: 1;
+  }
+  70% {
+    transform: translateY(-1px) scaleY(1.06) scaleX(1.05) skewX(-1deg);
+    opacity: 0.92;
+  }
+}
+
+.animate-god-flame-tongue {
+  animation: godFlameTongue 0.95s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+}
+
+@keyframes godFlameTongueAlt {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1.12) skewX(3deg);
+    opacity: 0.94;
+  }
+  50% {
+    transform: translateY(-3.5px) scaleY(0.88) skewX(-4deg);
+    opacity: 0.82;
+  }
+}
+
+.animate-god-flame-tongue-alt {
+  animation: godFlameTongueAlt 0.82s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+}
+
+@keyframes godFlameDance {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1) scaleX(1) rotate(-2deg);
+    opacity: 0.86;
+  }
+  45% {
+    transform: translateY(-2.5px) scaleY(1.22) scaleX(0.94) rotate(3deg);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(-1px) scaleY(0.95) scaleX(1.04) rotate(-1deg);
+    opacity: 0.9;
+  }
+}
+
+.animate-god-flame-dance {
+  animation: godFlameDance 1.12s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+}
+
+@keyframes godFireTextShadow {
+  0%, 100% {
+    text-shadow:
+      0 0 5px rgba(255, 25, 40, 0.95),
+      0 -2px 10px rgba(255, 0, 25, 0.98),
+      0 -5px 16px rgba(200, 0, 20, 0.85);
+  }
+  50% {
+    text-shadow:
+      0 0 7px rgba(255, 70, 70, 1),
+      0 -3px 13px rgba(255, 10, 30, 1),
+      0 -7px 20px rgba(185, 0, 15, 0.95);
+  }
+}
+
+.animate-god-fire-text-shadow {
+  animation: godFireTextShadow 1.35s ease-in-out infinite;
+  will-change: text-shadow;
+}
+
+@keyframes godGlintSweep {
+  0% {
+    background-position: 180% 0%;
+  }
+  100% {
+    background-position: -80% 0%;
+  }
+}
+
+.animate-god-molten-sweep {
+  background-size: 240% 100%;
+  animation: godGlintSweep 2.5s ease-in-out infinite;
+  will-change: background-position;
+}
+
+@keyframes godEmberRise {
+  0% {
+    transform: translateY(2px) translateX(0px) scale(0.9);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  70% {
+    transform: translateY(-7px) translateX(1.5px) scale(0.65);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-14px) translateX(-1px) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.animate-god-ember {
+  animation: godEmberRise 1.45s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes godEmberRiseAlt {
+  0% {
+    transform: translateY(2px) translateX(0px) scale(0.85);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-13px) translateX(-2px) scale(0.25);
+    opacity: 0;
+  }
+}
+
+.animate-god-ember-alt {
+  animation: godEmberRiseAlt 1.7s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes godTextGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 5px rgba(255, 25, 35, 0.95)) drop-shadow(0 0 11px rgba(255, 110, 0, 0.7));
+  }
+  50% {
+    filter: drop-shadow(0 0 9px rgba(255, 145, 70, 1)) drop-shadow(0 0 18px rgba(255, 0, 30, 1));
+  }
+}
+
+.animate-god-text-glow {
+  animation: godTextGlow 1.5s ease-in-out infinite;
+  will-change: filter;
+}
+
+/* EXCLUSIVE GOD FLOATING CROWN, SACRED HALO, LIGHTNING & PLASMA RIFT */
+@keyframes godCrownLevitate {
+  0%, 100% {
+    transform: translate(-50%, 0px) rotate(-1.5deg) scale(1);
+  }
+  50% {
+    transform: translate(-50%, -0.09em) rotate(1.5deg) scale(1.05);
+  }
+}
+
+.animate-god-crown-levitate {
+  animation: godCrownLevitate 2.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes godCrownFlame {
+  0%, 100% {
+    transform: scaleY(0.92) scaleX(0.96) skewX(-3deg);
+    opacity: 0.92;
+  }
+  35% {
+    transform: scaleY(1.22) scaleX(1.06) skewX(4deg);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleY(1.02) scaleX(0.92) skewX(-5deg);
+    opacity: 0.95;
+  }
+}
+
+.animate-god-crown-flame {
+  transform-origin: center bottom;
+  animation: godCrownFlame 0.72s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes godHaloSpin {
+  0% {
+    transform: translate(-50%, 0) rotate(0deg) scale(0.96);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate(-50%, 0) rotate(180deg) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, 0) rotate(360deg) scale(0.96);
+    opacity: 0.72;
+  }
+}
+
+.animate-god-halo-spin {
+  animation: godHaloSpin 5.5s linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes godNovaPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.1);
+  }
+}
+
+.animate-god-nova-pulse {
+  animation: godNovaPulse 1.85s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes godLightningFlash {
+  0%, 72%, 100% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  76% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  80% {
+    opacity: 0.2;
+    transform: scale(0.95);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  91% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.animate-god-lightning-flash {
+  animation: godLightningFlash 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes godPlasmaBar {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scaleX(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(1.04);
+  }
+}
+
+.animate-god-plasma-bar {
+  animation: godPlasmaBar 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Owner Tier Exclusive Sovereign Gold, Celestial Wings & Starlight Animations */
+.font-owner-sovereign {
+  font-family: 'Cinzel Decorative', 'Lexend', serif;
+  letter-spacing: 0.04em;
+}
+
+@keyframes ownerRoyalAura {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.45), 0 0 20px rgba(217, 119, 6, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(253, 224, 71, 0.78), 0 0 28px rgba(245, 158, 11, 0.45);
+  }
+}
+
+.animate-owner-royal-aura {
+  animation: ownerRoyalAura 2.2s ease-in-out infinite;
+  will-change: box-shadow;
+}
+
+@keyframes ownerSovereignFloat {
+  0%, 100% {
+    transform: translateY(1px);
+  }
+  50% {
+    transform: translateY(-3.5px);
+  }
+}
+
+.animate-owner-sovereign-float {
+  animation: ownerSovereignFloat 2.7s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes ownerGoldenTextShadow {
+  0%, 100% {
+    text-shadow:
+      0 0 5px var(--owner-glow-color, rgba(251, 191, 36, 0.85)),
+      0 -1px 10px rgba(245, 158, 11, 0.65);
+  }
+  50% {
+    text-shadow:
+      0 0 8px var(--owner-glow-color, rgba(253, 224, 71, 0.98)),
+      0 -2px 15px rgba(251, 191, 36, 0.85);
+  }
+}
+
+.animate-owner-golden-text-shadow {
+  animation: ownerGoldenTextShadow 1.9s ease-in-out infinite;
+  will-change: text-shadow;
+}
+
+@keyframes ownerRoyalWingPulse {
+  0%, 100% {
+    transform: scale(1) translateY(0px);
+    filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.75));
+  }
+  50% {
+    transform: scale(1.06) translateY(-1px);
+    filter: drop-shadow(0 0 8px rgba(253, 224, 71, 0.95));
+  }
+}
+
+.animate-owner-royal-wing {
+  animation: ownerRoyalWingPulse 2.1s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+@keyframes ownerRoyalGlintSweep {
+  0% {
+    background-position: 185% 0%;
+  }
+  100% {
+    background-position: -85% 0%;
+  }
+}
+
+.animate-owner-royal-glint {
+  background-size: 240% 100%;
+  animation: ownerRoyalGlintSweep 2.8s ease-in-out infinite;
+  will-change: background-position;
+}
+
+@keyframes ownerStarlightRise {
+  0% {
+    transform: translateY(2px) scale(0.5) rotate(0deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.1) rotate(45deg);
+  }
+  75% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-12px) scale(0.3) rotate(90deg);
+    opacity: 0;
+  }
+}
+
+.animate-owner-starlight {
+  animation: ownerStarlightRise 1.8s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes ownerStarlightRiseAlt {
+  0% {
+    transform: translateY(1px) translateX(0px) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.95;
+    transform: translateY(-3px) translateX(-1px) scale(1.05) rotate(-45deg);
+  }
+  100% {
+    transform: translateY(-11px) translateX(1.5px) scale(0.25) rotate(-90deg);
+    opacity: 0;
+  }
+}
+
+.animate-owner-starlight-alt {
+  animation: ownerStarlightRiseAlt 2.1s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes ownerRoyalAuroraAnim {
+  0%, 100% {
+    filter: drop-shadow(0 0 5px var(--owner-glow-color, rgba(251, 191, 36, 0.7))) brightness(1);
+    transform: translateY(0px);
+  }
+  50% {
+    filter: drop-shadow(0 0 11px var(--owner-glow-color, rgba(253, 224, 71, 0.95))) brightness(1.18);
+    transform: translateY(-2px);
+  }
+}
+
+.animate-owner-royal-aurora-anim {
+  animation: ownerRoyalAuroraAnim 2.4s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+@keyframes ownerStarlightDriftAnim {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px var(--owner-glow-color, rgba(125, 211, 252, 0.65))) brightness(1.02);
+    transform: translateY(0.5px) scale(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 10px var(--owner-glow-color, rgba(253, 224, 71, 0.9))) brightness(1.22);
+    transform: translateY(-2.5px) scale(1.02);
+  }
+}
+
+.animate-owner-starlight-drift-anim {
+  animation: ownerStarlightDriftAnim 2.6s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
 /* Arabic & Harakat Typography Excellence */
 .font-arabic {
   font-family: 'Amiri', 'Noto Naskh Arabic', 'Traditional Arabic', 'Scheherazade New', serif;
@@ -443,4 +1264,824 @@
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(168, 85, 247, 0.6);
+}
+
+/* ===================================================================== */
+/* EXCLUSIVE GOD CRIMSON DRAGON & ORNATE GOLD RUBY BORDER EFFECTS        */
+/* ===================================================================== */
+@keyframes godAvatarCrestSpin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes godDragonFrameAuraPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.985);
+    box-shadow:
+      0 0 12px rgba(220, 38, 38, 0.8),
+      0 0 24px rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+    box-shadow:
+      0 0 18px rgba(239, 68, 68, 0.98),
+      0 0 32px rgba(251, 191, 36, 0.65);
+  }
+}
+
+@keyframes godDragonEyePulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 2px var(--god-eye-glow, rgba(255, 255, 255, 0.75))) brightness(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 6px var(--god-eye-glow, rgba(255, 255, 255, 0.95))) brightness(1.25);
+  }
+}
+
+.god-avatar-conic-crest {
+  background: conic-gradient(
+    from 0deg,
+    #450a0a 0%,
+    #dc2626 16%,
+    #fbbf24 30%,
+    #fff7cc 36%,
+    #b45309 48%,
+    #3b040c 62%,
+    #ef4444 76%,
+    #f59e0b 89%,
+    #fef08a 95%,
+    #450a0a 100%
+  );
+  animation: godAvatarCrestSpin 4.6s linear infinite;
+  will-change: transform;
+}
+
+.god-dragon-frame-aura {
+  animation: godDragonFrameAuraPulse 2.4s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-dragon-eye-pulse {
+  animation: godDragonEyePulse 2s ease-in-out infinite;
+  will-change: filter;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-orb-float,
+  .animate-orb-float-delayed,
+  .god-avatar-conic-crest,
+  .god-dragon-frame-aura,
+  .god-dragon-eye-pulse,
+  .god-border-flame-wisps,
+  .god-border-aura-fire,
+  .god-border-aura-thunder,
+  .god-border-aura-venom,
+  .god-border-aura-solar,
+  .god-border-aura-void,
+  .god-border-aura-frost,
+  .god-border-aura-phantom,
+  .god-border-aura-seraphic,
+  .god-border-aura-titanium,
+  .god-border-aura-obsidian {
+    animation: none !important;
+  }
+}
+
+/* ===================================================================== */
+/* 7 UNIQUE ELEMENTAL GOD BORDER, BADGE & NAME VISUAL EFFECTS            */
+/* ===================================================================== */
+
+/* Blazing Flame Wisp Flicker around Dragon Border */
+@keyframes godBorderFlameFlicker {
+  0%, 100% {
+    transform: scale(0.97) translateY(0px);
+    opacity: 0.78;
+  }
+  33% {
+    transform: scale(1.05) translateY(-1.8px);
+    opacity: 1;
+  }
+  66% {
+    transform: scale(1.01) translateY(-0.6px);
+    opacity: 0.88;
+  }
+}
+
+.god-border-flame-wisps {
+  transform-origin: center center;
+  animation: godBorderFlameFlicker 1.25s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* 1. INFERNO RED — Blazing Fire Glow */
+@keyframes godAuraFire {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.98);
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.9), 0 0 28px rgba(249, 115, 22, 0.65), 0 0 42px rgba(220, 38, 38, 0.45);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.05);
+    box-shadow: 0 0 22px rgba(251, 146, 60, 1), 0 0 38px rgba(239, 68, 68, 0.92), 0 0 54px rgba(245, 158, 11, 0.55);
+  }
+  70% {
+    opacity: 0.9;
+    transform: scale(1.01);
+    box-shadow: 0 0 18px rgba(220, 38, 38, 0.95), 0 0 32px rgba(251, 191, 36, 0.6);
+  }
+}
+
+.god-border-aura-fire {
+  animation: godAuraFire 1.4s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-fire .god-border-flame-wisps {
+  animation-duration: 0.95s;
+}
+
+.god-badge-fx-fire {
+  animation: godAuraFire 1.6s ease-in-out infinite;
+}
+
+.god-name-fx-fire {
+  filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.45));
+}
+
+/* 2. CELESTIAL BLUE — Electric Thunder Storm Surge */
+@keyframes godAuraThunder {
+  0%, 72%, 100% {
+    opacity: 0.75;
+    transform: scale(0.99);
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.8), 0 0 28px rgba(37, 99, 235, 0.55);
+  }
+  76% {
+    opacity: 1;
+    transform: scale(1.07);
+    box-shadow: 0 0 24px rgba(224, 242, 254, 1), 0 0 42px rgba(56, 189, 248, 1), 0 0 58px rgba(37, 99, 235, 0.85);
+  }
+  81% {
+    opacity: 0.65;
+    transform: scale(0.98);
+    box-shadow: 0 0 12px rgba(37, 99, 235, 0.7);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1.06);
+    box-shadow: 0 0 22px rgba(125, 211, 252, 1), 0 0 38px rgba(59, 130, 246, 0.95);
+  }
+}
+
+@keyframes godFxThunderSnap {
+  0%, 82%, 100% {
+    filter: brightness(1);
+  }
+  85% {
+    filter: brightness(1.38) contrast(1.12);
+  }
+  88% {
+    filter: brightness(0.98);
+  }
+  91% {
+    filter: brightness(1.32);
+  }
+}
+
+.god-border-aura-thunder {
+  animation: godAuraThunder 2.1s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-thunder {
+  animation: godFxThunderSnap 2.4s ease-in-out infinite;
+}
+
+.god-badge-fx-thunder {
+  animation: godAuraThunder 2.1s ease-in-out infinite;
+}
+
+.god-name-fx-thunder {
+  animation: godFxThunderSnap 2.3s ease-in-out infinite;
+}
+
+/* 3. EMERALD VENOM — Mystic Jade Vortex */
+@keyframes godAuraVenom {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(0.98) rotate(-1.5deg);
+    box-shadow: 0 0 15px rgba(16, 185, 129, 0.85), 0 0 30px rgba(132, 204, 22, 0.45);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.055) rotate(1.5deg);
+    box-shadow: 0 0 24px rgba(52, 211, 153, 1), 0 0 42px rgba(163, 230, 53, 0.75);
+  }
+}
+
+@keyframes godFxVenomPulse {
+  0%, 100% {
+    filter: saturate(1.05) brightness(1);
+  }
+  50% {
+    filter: saturate(1.35) brightness(1.16) drop-shadow(0 0 8px rgba(16, 185, 129, 0.7));
+  }
+}
+
+.god-border-aura-venom {
+  animation: godAuraVenom 2.5s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-venom {
+  animation: godFxVenomPulse 2.8s ease-in-out infinite;
+}
+
+.god-badge-fx-venom {
+  animation: godAuraVenom 2.4s ease-in-out infinite;
+}
+
+.god-name-fx-venom {
+  animation: godFxVenomPulse 2.6s ease-in-out infinite;
+}
+
+/* 4. SOLAR GOLD — Radiant Solar Halo */
+@keyframes godAuraSolar {
+  0%, 100% {
+    opacity: 0.82;
+    transform: scale(0.99);
+    box-shadow: 0 0 16px rgba(251, 191, 36, 0.9), 0 0 34px rgba(245, 158, 11, 0.6);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+    box-shadow: 0 0 26px rgba(254, 240, 138, 1), 0 0 46px rgba(251, 191, 36, 0.88), 0 0 60px rgba(245, 158, 11, 0.45);
+  }
+}
+
+@keyframes godFxSolarShine {
+  0%, 100% {
+    filter: brightness(1) drop-shadow(0 0 4px rgba(253, 224, 71, 0.55));
+  }
+  50% {
+    filter: brightness(1.24) drop-shadow(0 0 12px rgba(254, 240, 138, 0.95));
+  }
+}
+
+.god-border-aura-solar {
+  animation: godAuraSolar 2.2s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-solar {
+  animation: godFxSolarShine 2.4s ease-in-out infinite;
+}
+
+.god-badge-fx-solar {
+  animation: godAuraSolar 2s ease-in-out infinite;
+}
+
+.god-name-fx-solar {
+  animation: godFxSolarShine 2.4s ease-in-out infinite;
+}
+
+/* 5. ABYSS VIOLET — Cosmic Rift Pulse */
+@keyframes godAuraVoid {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.97);
+    box-shadow: 0 0 16px rgba(168, 85, 247, 0.88), 0 0 32px rgba(232, 121, 249, 0.52);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+    box-shadow: 0 0 26px rgba(232, 121, 249, 0.98), 0 0 48px rgba(147, 51, 234, 0.82);
+  }
+  75% {
+    opacity: 0.85;
+    transform: scale(1.01);
+    box-shadow: 0 0 18px rgba(192, 132, 252, 0.92), 0 0 36px rgba(126, 34, 206, 0.65);
+  }
+}
+
+@keyframes godFxVoidShift {
+  0%, 100% {
+    filter: hue-rotate(0deg) brightness(1);
+  }
+  50% {
+    filter: hue-rotate(16deg) brightness(1.18);
+  }
+}
+
+.god-border-aura-void {
+  animation: godAuraVoid 2.7s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-void {
+  animation: godFxVoidShift 3.2s ease-in-out infinite;
+}
+
+.god-badge-fx-void {
+  animation: godAuraVoid 2.5s ease-in-out infinite;
+}
+
+.god-name-fx-void {
+  animation: godFxVoidShift 3.1s ease-in-out infinite;
+}
+
+/* 6. FROST CYAN — Crystalline Frost Shimmer */
+@keyframes godAuraFrost {
+  0%, 100% {
+    opacity: 0.8;
+    transform: scale(0.99);
+    box-shadow: 0 0 14px rgba(34, 211, 238, 0.88), 0 0 30px rgba(165, 243, 252, 0.55);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.045);
+    box-shadow: 0 0 24px rgba(255, 255, 255, 0.96), 0 0 40px rgba(34, 211, 238, 0.95);
+  }
+}
+
+@keyframes godFxFrostGlint {
+  0%, 100% {
+    filter: brightness(1.02) contrast(1);
+  }
+  30% {
+    filter: brightness(1.26) contrast(1.12) drop-shadow(0 0 10px rgba(165, 243, 252, 0.92));
+  }
+  65% {
+    filter: brightness(1.06) contrast(1.04);
+  }
+}
+
+.god-border-aura-frost {
+  animation: godAuraFrost 2.4s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-frost {
+  animation: godFxFrostGlint 2.6s ease-in-out infinite;
+}
+
+.god-badge-fx-frost {
+  animation: godAuraFrost 2.2s ease-in-out infinite;
+}
+
+.god-name-fx-frost {
+  animation: godFxFrostGlint 2.6s ease-in-out infinite;
+}
+
+/* 7. SAKURA PHANTOM — Phantom Petal Flame */
+@keyframes godAuraPhantom {
+  0%, 100% {
+    opacity: 0.76;
+    transform: scale(0.98) translateY(0px);
+    box-shadow: 0 0 15px rgba(244, 63, 94, 0.88), 0 0 30px rgba(244, 114, 182, 0.58);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.055) translateY(-1px);
+    box-shadow: 0 0 24px rgba(251, 113, 133, 1), 0 0 42px rgba(244, 114, 182, 0.88);
+  }
+}
+
+@keyframes godFxPhantomDrift {
+  0%, 100% {
+    filter: brightness(1) drop-shadow(0 0 5px rgba(244, 114, 182, 0.6));
+  }
+  50% {
+    filter: brightness(1.2) drop-shadow(0 0 12px rgba(251, 113, 133, 0.95));
+  }
+}
+
+.god-border-aura-phantom {
+  animation: godAuraPhantom 2.3s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-phantom {
+  animation: godFxPhantomDrift 2.5s ease-in-out infinite;
+}
+
+.god-badge-fx-phantom {
+  animation: godAuraPhantom 2.1s ease-in-out infinite;
+}
+
+.god-name-fx-phantom {
+  animation: godFxPhantomDrift 2.5s ease-in-out infinite;
+}
+
+/* 8. DIVINE WHITE — Radiant Pearl Halo */
+@keyframes godAuraSeraphic {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.99);
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.52), 0 0 26px rgba(228, 228, 234, 0.28);
+  }
+  50% {
+    opacity: 0.98;
+    transform: scale(1.035);
+    box-shadow: 0 0 20px rgba(255, 255, 255, 0.78), 0 0 36px rgba(228, 228, 234, 0.48);
+  }
+}
+
+@keyframes godFxSeraphicPrism {
+  0%, 100% {
+    filter: brightness(1) drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));
+  }
+  50% {
+    filter: brightness(1.1) drop-shadow(0 0 10px rgba(255, 255, 255, 0.72));
+  }
+}
+
+.god-border-aura-seraphic {
+  animation: godAuraSeraphic 2.7s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-seraphic {
+  animation: godFxSeraphicPrism 3s ease-in-out infinite;
+}
+
+.god-badge-fx-seraphic {
+  animation: godAuraSeraphic 2.6s ease-in-out infinite;
+}
+
+.god-name-fx-seraphic {
+  animation: godFxSeraphicPrism 3s ease-in-out infinite;
+}
+
+/* 9. TITANIUM ASH — Brushed Steel Sheen */
+@keyframes godAuraTitanium {
+  0%, 100% {
+    opacity: 0.76;
+    transform: scale(0.99);
+    box-shadow: 0 0 12px rgba(148, 155, 168, 0.48), 0 0 24px rgba(72, 78, 90, 0.35);
+  }
+  50% {
+    opacity: 0.96;
+    transform: scale(1.035);
+    box-shadow: 0 0 18px rgba(196, 202, 214, 0.68), 0 0 32px rgba(112, 119, 134, 0.48);
+  }
+}
+
+@keyframes godFxTitaniumSheen {
+  0%, 100% {
+    filter: brightness(1) contrast(1.03) drop-shadow(0 0 4px rgba(148, 155, 168, 0.42));
+  }
+  50% {
+    filter: brightness(1.1) contrast(1.08) drop-shadow(0 0 9px rgba(196, 202, 214, 0.62));
+  }
+}
+
+.god-border-aura-titanium {
+  animation: godAuraTitanium 2.8s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-titanium {
+  animation: godFxTitaniumSheen 3.1s ease-in-out infinite;
+}
+
+.god-badge-fx-titanium {
+  animation: godAuraTitanium 2.7s ease-in-out infinite;
+}
+
+.god-name-fx-titanium {
+  animation: godFxTitaniumSheen 3.1s ease-in-out infinite;
+}
+
+/* 10. OBSIDIAN BLACK — Backlit Eclipse Silhouette Aura */
+@keyframes godAuraObsidian {
+  0%, 100% {
+    opacity: 0.88;
+    transform: scale(0.99);
+    box-shadow: 0 0 14px rgba(215, 220, 234, 0.44), 0 0 28px rgba(150, 158, 178, 0.22);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.035);
+    box-shadow: 0 0 22px rgba(238, 241, 248, 0.72), 0 0 38px rgba(180, 188, 208, 0.38);
+  }
+}
+
+@keyframes godFxObsidianEclipse {
+  0%, 100% {
+    filter: contrast(1.06) drop-shadow(0 0 4px rgba(220, 225, 238, 0.52));
+  }
+  50% {
+    filter: contrast(1.12) drop-shadow(0 0 10px rgba(240, 242, 250, 0.82));
+  }
+}
+
+.god-border-aura-obsidian {
+  animation: godAuraObsidian 2.7s ease-in-out infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.god-border-fx-obsidian {
+  animation: godFxObsidianEclipse 3s ease-in-out infinite;
+}
+
+.god-badge-fx-obsidian {
+  animation: godAuraObsidian 2.6s ease-in-out infinite;
+}
+
+.god-name-fx-obsidian {
+  animation: godFxObsidianEclipse 3s ease-in-out infinite;
+}
+
+/* ===================================================================== */
+/* MOBILE & ACTIVE-QUIZ ANTI-LAG PERFORMANCE OPTIMIZATIONS               */
+/* ===================================================================== */
+.quiz-option-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* During active quiz gameplay, freeze expensive giant ambient orb animations & lighten backdrop blur */
+.quiz-perf-mode .animate-orb-float,
+.quiz-perf-mode .animate-orb-float-delayed {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+.quiz-perf-mode .glass-card,
+.quiz-perf-mode .glass-panel,
+.quiz-perf-mode .glass-header,
+.quiz-perf-mode .glass-tile {
+  backdrop-filter: blur(12px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(150%) !important;
+  contain: layout style;
+}
+
+@media (max-width: 768px) {
+  /* Lighten heavy 40px+ liquid glass blurs on mobile GPUs so scrolling & quiz clicks stay 60fps */
+  .glass-panel,
+  .glass-card,
+  .glass-modal,
+  .glass-header {
+    backdrop-filter: blur(14px) saturate(165%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(165%) !important;
+  }
+
+  .glass-tile,
+  .glass-input,
+  .liquid-btn {
+    backdrop-filter: blur(8px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(8px) saturate(140%) !important;
+  }
+
+  /* Pause giant blurred background orbs during quiz on mobile to prevent thermal throttling & crashes */
+  .quiz-perf-mode .mobile-quiz-orb {
+    display: none !important;
+  }
+
+  .quiz-perf-mode .glass-card::before,
+  .quiz-perf-mode .glass-card::after,
+  .quiz-perf-mode .glass-panel::after {
+    display: none !important;
+  }
+
+  .quiz-perf-mode .glass-card,
+  .quiz-perf-mode .glass-panel {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: color-mix(in srgb, var(--theme-accent) 12%, rgba(9, 13, 28, 0.92)) !important;
+    box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.55) !important;
+  }
+}
+
+/* ===================================================================== */
+/* KATEX LATEX MATH RENDERING OVERRIDES FOR LIQUID GLASS CARDS           */
+/* ===================================================================== */
+.math-text-root .katex {
+  font-size: 1.06em;
+  color: inherit;
+  line-height: 1.35;
+}
+
+.math-text-root .katex-display {
+  margin: 0.45em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+.math-inline-span::-webkit-scrollbar,
+.math-display-block::-webkit-scrollbar {
+  height: 4px;
+}
+
+/* ===================================================================== */
+/* GOD & MODERATOR EFFECTS + LITE MODE 60 FPS GPU OPTIMIZATIONS          */
+/* ===================================================================== */
+.god-troll-flip-screen {
+  transform: rotate(180deg);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes godBroadcastSlideDown {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -56px, 0) scale(0.92);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, 6px, 0) scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.god-broadcast-slide-down {
+  animation: godBroadcastSlideDown 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes godSmiteShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12% { transform: translate3d(-7px, -4px, 0) rotate(-0.8deg); }
+  25% { transform: translate3d(7px, 4px, 0) rotate(0.8deg); }
+  38% { transform: translate3d(-6px, 3px, 0) rotate(-0.5deg); }
+  52% { transform: translate3d(6px, -3px, 0) rotate(0.5deg); }
+  68% { transform: translate3d(-3px, 2px, 0); }
+  84% { transform: translate3d(3px, -1px, 0); }
+}
+
+.god-smite-shake {
+  animation: godSmiteShake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97) 2;
+  will-change: transform;
+}
+
+@keyframes godBadgeStormDrop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10vh, 0) rotate(-18deg) scale(0.85);
+  }
+  15% {
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--storm-drift, 24px), 108vh, 0) rotate(260deg) scale(1.05);
+  }
+}
+
+.god-badge-storm-drop {
+  top: -8vh;
+  animation-name: godBadgeStormDrop;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes godFakeGlitch {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-3px, 1px, 0);
+  }
+  40% {
+    transform: translate3d(3px, -2px, 0);
+  }
+  60% {
+    transform: translate3d(-2px, -1px, 0);
+  }
+  80% {
+    transform: translate3d(2px, 2px, 0);
+  }
+}
+
+.god-fake-glitch-screen {
+  animation: godFakeGlitch 0.18s steps(2, end) infinite;
+  will-change: transform;
+}
+
+@keyframes godFloatingReactionPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale(0.5);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale(1.08);
+  }
+  75% {
+    opacity: 0.96;
+    transform: translate3d(var(--react-drift, 16px), -95px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--react-drift, 16px), -145px, 0) scale(0.85);
+  }
+}
+
+.god-floating-reaction-pop {
+  animation: godFloatingReactionPop 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes godBroadcastProgressShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.god-broadcast-progress-bar {
+  transform-origin: left center;
+  animation-name: godBroadcastProgressShrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
+@keyframes spectateBadgeDropLocal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -32px, 0) rotate(-14deg) scale(0.85);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(18px, 420px, 0) rotate(210deg) scale(1);
+  }
+}
+
+.spectate-badge-drop-local {
+  animation-name: spectateBadgeDropLocal;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes spectateReactionFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.6);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, -10px, 0) scale(1.06);
+  }
+  80% {
+    opacity: 0.95;
+    transform: translate3d(0, -110px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -160px, 0) scale(0.88);
+  }
+}
+
+.spectate-reaction-float {
+  animation: spectateReactionFloat 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes spectateRunawayDodge {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(14px, -6px, 0); }
+  50% { transform: translate3d(-12px, 5px, 0); }
+  75% { transform: translate3d(10px, 4px, 0); }
+}
+
+.spectate-runaway-dodge {
+  animation: spectateRunawayDodge 0.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+/* Lite Performance Mode (60 FPS on Low-End / Mobile Devices) */
+.lite-perf-mode .mobile-quiz-orb {
+  display: none !important;
+}
+
+.lite-perf-mode .glass-card,
+.lite-perf-mode .glass-panel,
+.lite-perf-mode .glass-header,
+.lite-perf-mode [class*="backdrop-blur"] {
+  backdrop-filter: blur(5px) !important;
+  -webkit-backdrop-filter: blur(5px) !important;
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UserAnswerResult } from '../types';
+import { MathText } from './MathText';
 import {
   Chart,
   DoughnutController,
@@ -30,6 +31,7 @@ Chart.register(DoughnutController, ArcElement, Tooltip, Legend, Title);
 interface AnalyticsDashboardProps {
   quizTitle: string;
   results: UserAnswerResult[];
+  customScore?: number | null;
   onRestartQuiz: () => void;
   onChangeQuiz: () => void;
   onBackToLobby?: () => void;
@@ -39,6 +41,7 @@ interface AnalyticsDashboardProps {
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   quizTitle,
   results,
+  customScore = null,
   onRestartQuiz,
   onChangeQuiz,
   onBackToLobby,
@@ -181,6 +184,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           <p className="text-sm sm:text-base text-slate-300 mt-2 max-w-xl mx-auto">
             Topik: <span className="font-semibold text-white">{quizTitle}</span>
           </p>
+          <div className="mt-3 inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-300 text-sm font-black font-mono">
+            <span>Skor Akhir: {(customScore !== null ? customScore : correctCount * 100).toLocaleString('id-ID')} pt</span>
+          </div>
         </div>
       </div>
 
@@ -420,23 +426,51 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                       </div>
 
                       <p className="text-sm font-bold text-white mb-2">
-                        {res.questionText}
+                        <MathText text={res.questionText} />
                       </p>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
-                        <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-500/20">
-                          <span className="text-emerald-400 font-semibold">Kunci Jawaban:</span>{' '}
-                          <span className="font-bold text-white">
-                            {res.correctOption}. {res.correctText}
-                          </span>
+                        <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-500/20 flex flex-col gap-1.5">
+                          <div>
+                            <span className="text-emerald-400 font-semibold">Kunci Jawaban:</span>{' '}
+                            <span className="font-bold text-white">
+                              {res.correctOption}.{' '}
+                              {res.correctText ? <MathText text={res.correctText} /> : '(Gambar)'}
+                            </span>
+                          </div>
+                          {res.correctImage && (
+                            <img
+                              src={res.correctImage}
+                              alt={`Kunci ${res.correctOption}`}
+                              referrerPolicy="no-referrer"
+                              className="max-h-20 w-fit object-contain rounded-md border border-emerald-500/35 bg-slate-950/70 p-1"
+                            />
+                          )}
                         </div>
 
                         {!res.isCorrect && (
-                          <div className="p-2 rounded-lg bg-rose-950/40 border border-rose-500/20">
-                            <span className="text-rose-400 font-semibold">Jawaban Kamu:</span>{' '}
-                            <span className="font-bold text-white">
-                              {res.isTimedOut ? 'Tidak Dijawab' : `${res.selectedOption}. ${res.selectedText}`}
-                            </span>
+                          <div className="p-2 rounded-lg bg-rose-950/40 border border-rose-500/20 flex flex-col gap-1.5">
+                            <div>
+                              <span className="text-rose-400 font-semibold">Jawaban Kamu:</span>{' '}
+                              <span className="font-bold text-white">
+                                {res.isTimedOut ? (
+                                  'Tidak Dijawab'
+                                ) : (
+                                  <>
+                                    {res.selectedOption}.{' '}
+                                    {res.selectedText ? <MathText text={res.selectedText} /> : '(Gambar)'}
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                            {!res.isTimedOut && res.selectedImage && (
+                              <img
+                                src={res.selectedImage}
+                                alt={`Pilihan ${res.selectedOption}`}
+                                referrerPolicy="no-referrer"
+                                className="max-h-20 w-fit object-contain rounded-md border border-rose-500/35 bg-slate-950/70 p-1"
+                              />
+                            )}
                           </div>
                         )}
                       </div>

@@ -13,6 +13,7 @@ import {
   Star,
   AlertCircle,
   CheckCircle2,
+  Flame,
 } from 'lucide-react';
 import { QuizSettings, ThemeId, UserProfile } from '../types';
 import { THEME_PRESETS, getThemePreset } from '../utils/themes';
@@ -23,6 +24,7 @@ interface ThemeSelectorModalProps {
   onClose: () => void;
   settings: QuizSettings;
   onUpdateSettings: (newSettings: QuizSettings) => void;
+  isGod?: boolean;
   isOwner?: boolean;
   isVip?: boolean;
   currentUsername?: string;
@@ -34,6 +36,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
   onClose,
   settings,
   onUpdateSettings,
+  isGod = false,
   isOwner = false,
   isVip = false,
   currentUsername,
@@ -112,8 +115,9 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
     }
   };
 
-  const standardThemes = THEME_PRESETS.filter((t) => !t.isOwnerOnly);
-  const ownerThemes = THEME_PRESETS.filter((t) => t.isOwnerOnly);
+  const godThemes = THEME_PRESETS.filter((t) => t.isGodOnly);
+  const standardThemes = THEME_PRESETS.filter((t) => !t.isOwnerOnly && !t.isGodOnly);
+  const ownerThemes = THEME_PRESETS.filter((t) => t.isOwnerOnly && !t.isGodOnly);
 
   const handleBgImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -153,11 +157,15 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
                 <span className={`text-xs px-2 py-0.5 rounded-full border ${currentTheme.badgeBgClass}`}>
                   {currentTheme.name}
                 </span>
-                {isOwner && (
+                {isGod ? (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-600 text-white font-black flex items-center gap-1 shadow-[0_0_12px_rgba(255,20,36,0.7)]">
+                    <Flame className="w-3 h-3" /> GOD
+                  </span>
+                ) : isOwner ? (
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black flex items-center gap-1">
                     <Crown className="w-3 h-3" /> OWNER
                   </span>
-                )}
+                ) : null}
               </h3>
               <p className="text-xs text-slate-400">
                 Pilih suasana warna favoritmu. Perubahan langsung aktif seketika!
@@ -175,6 +183,84 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
 
         {/* Scrollable Theme Grid */}
         <div className="py-3 sm:py-4 space-y-5 overflow-y-auto pr-1 custom-scrollbar">
+          {/* Exclusive GOD Only Theme Section (Strictly Hidden From Owner, VIP & Regular Users) */}
+          {isGod && godThemes.length > 0 && (
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-[#2b0007] via-[#120003] to-[#1f0004] border border-red-500/70 shadow-[0_0_25px_rgba(255,20,36,0.28)] space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-1.5">
+                <label className="text-xs font-black uppercase tracking-wider text-red-400 flex items-center gap-1.5">
+                  <Flame className="w-4 h-4 text-red-500 animate-pulse" />
+                  Tema Eksklusif Akun GOD
+                </label>
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 border bg-red-500/20 text-red-300 border-red-500/50">
+                  <Flame className="w-2.5 h-2.5 text-red-400" />
+                  <span>GOD ONLY</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-red-100/80">
+                Tema merah penuh khusus akun GOD. Tidak terlihat dan tidak dapat dipakai oleh akun Owner maupun pengguna lain.
+              </p>
+
+              <div className="grid grid-cols-1 gap-2.5">
+                {godThemes.map((theme) => {
+                  const isSelected = (settings.themeId || 'cyber-purple') === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      onClick={() => handleSelectTheme(theme.id)}
+                      className={`relative p-3.5 rounded-2xl border text-left transition-all cursor-pointer group flex flex-col justify-between overflow-hidden min-h-[72px] ${
+                        isSelected
+                          ? 'border-red-500 bg-[#1a0004] shadow-xl ring-2 ring-red-500'
+                          : 'border-red-500/40 bg-[#140003]/80 hover:bg-[#1f0005] hover:border-red-400'
+                      }`}
+                    >
+                      <div
+                        className="absolute -right-8 -top-8 w-28 h-28 rounded-full blur-xl opacity-40 pointer-events-none"
+                        style={{ backgroundColor: theme.accentColor }}
+                      />
+                      <div className="relative z-10 flex items-start justify-between gap-2 mb-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-black text-sm text-red-200 truncate">
+                              {theme.name}
+                            </span>
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-red-500/25 text-red-300 border border-red-500/50 font-black">
+                              {theme.badge}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-red-200/75 block mt-0.5 truncate">
+                            {theme.tagline}
+                          </span>
+                        </div>
+                        <div
+                          className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 ${
+                            isSelected
+                              ? 'bg-red-500 text-white scale-110 shadow-[0_0_12px_rgba(255,20,36,0.9)]'
+                              : 'border border-red-500/40 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                      </div>
+                      <div className="relative z-10 flex items-center gap-1.5 pt-1">
+                        {theme.previewColors.map((color, idx) => (
+                          <div
+                            key={idx}
+                            className="w-4 h-4 rounded-full border border-black/40 shadow-sm shrink-0"
+                            style={{ backgroundColor: color }}
+                          />
+                        ))}
+                        <span className="text-[10px] text-red-400 ml-1 font-mono font-bold">
+                          {isSelected ? 'Aktif Sekarang ✓' : 'Terapkan Tema GOD'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Sovereign & Royal Themes Section */}
           <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-amber-950/40 via-slate-900 to-amber-950/20 border border-amber-500/40 shadow-[0_0_20px_rgba(251,191,36,0.15)] space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-1.5">
